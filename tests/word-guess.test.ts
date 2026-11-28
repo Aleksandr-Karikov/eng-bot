@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app/server";
 import type { WordGuessRound } from "../src/app/word-guess";
 import type { AppTranslation } from "../src/app/translate";
-import { cards, reviewLogs, wordGuessProgress } from "../src/db/schema";
+import { cards, reviewLogs, wordGuessProgress, words } from "../src/db/schema";
 import type { WordGuess, WordGuessHistory, WordGuessReview } from "../src/llm/tutor";
 import { damageBalanceDeci } from "../src/services/combat-ledger";
 import type { DailyTasksState } from "../src/services/study-activities";
-import { createRoom } from "../src/services/rooms";
-import { updateUser } from "../src/services/users";
+import { createRoom, joinRoom, personalRoom } from "../src/services/rooms";
+import { getUserByTelegramId, updateUser } from "../src/services/users";
 import { saveWord } from "../src/services/words";
 import { botHarness } from "./bot-harness";
 import { at, DAY, makeUser, T0 } from "./helpers";
@@ -21,7 +21,7 @@ afterEach(() => vi.useRealTimers());
 
 async function setup(terms = ["mortgage"]) {
   const h = botHarness();
-  const guess = vi.fn<(clue: string, history: WordGuessHistory) => Promise<WordGuess>>();
+  const guess = vi.fn<(clue: string, history: WordGuessHistory, spelling?: string) => Promise<WordGuess>>();
   h.deps.tutor.guessWord = guess;
   const user = await makeUser(h.db, 100);
   const room = await createRoom(h.db, { name: "R", createdBy: user.id, now: T0 });
@@ -75,13 +75,19 @@ describe("игра «Объясни слово»", () => {
     const clue = "You borrow money from a bank.";
     const second = await roundOf(move(first, "clue", clue));
     expect(second.current?.turns.at(-1)).toEqual({ clue, guess: "loan", question: "What is it for?" });
+    expect(second.current?.hint).toBe("An example with ____.");
     expect(await roundOf(move(first, "clue", clue))).toEqual(second);
     expect(await open()).toEqual(second);
 
     const lastClue = "To buy a house.";
     const wordDone = await roundOf(move(second, "clue", lastClue));
-    expect(guess.mock.calls).toEqual([[clue, []], [lastClue, second.current?.turns]]);
+    expect(guess.mock.calls).toEqual([[clue, [], undefined], [lastClue, second.current?.turns, "m·······"]]);
     expect(wordDone.current?.result).toEqual({ term: "mortgage", attempts: 2, phrase: "take out a mortgage", energy: 2 });
+    const review = vi.fn(async () => ({ fixes: [], example: "", distinction: "Это заём под залог недвижимости." }));
+    h.deps.tutor.reviewWordGuess = review;
+    const feedback = await post("/api/word-guess/feedback", { id: first.id, index: 0 });
+    expect(await feedback.json()).toMatchObject({ feedback: { distinction: "Это заём под залог недвижимости." } });
+    expect(review).toHaveBeenCalledWith(expect.objectContaining({ missedGuesses: ["loan"] }));
     const summary = await roundOf(move(wordDone, "next"));
     expect(summary.current).toBeNull();
     const newRound = await open(true);
@@ -108,6 +114,7 @@ describe("игра «Объясни слово»", () => {
     let round = first;
     for (let index = 0; index < first.attemptLimit; index++) {
       round = await roundOf(move(round, "clue", clue));
+      if (index === 1) expect(round.current?.turns.at(-1)).toMatchObject({ guess: "", question: "In what situation would you use this word?" });
     }
     expect(round.current?.result?.attempts).toBeNull();
     expect((await move(round, "clue", clue)).status).toBe(409);
@@ -118,6 +125,35 @@ describe("игра «Объясни слово»", () => {
     expect((await roundOf(move(round, "next"))).current).toBeNull();
     expect(guess).toHaveBeenCalledTimes(4);
     expect(await h.db.select().from(wordGuessProgress)).toHaveLength(3);
+  });
+
+  it("сохраняет фразу из перевода только в личный словарь и сохраняет результат задания", async () => {
+    const { h, user, post, get } = await setup();
+    const roommate = (await getUserByTelegramId(h.db, 200))!;
+    const sharedRoomId = (await getUserByTelegramId(h.db, 100))!.currentRoomId!;
+    await joinRoom(h.db, { roomId: sharedRoomId, userId: roommate.id, now: T0, makeCurrent: true });
+    const context = "Mark let the cat out of the bag.";
+    h.deps.tutor.translationTask = vi.fn(async () => ({ en: context, ru: "Марк случайно выдал секрет.", topic: "", word: "" }));
+    const exercise = (await (await post("/api/translate", { direction: "en-ru" })).json()).exercise;
+    const result = await (await post("/api/translate/answer", { id: exercise.id, skip: true })).json();
+    const phrase = "let the cat out of the bag";
+    const enrich = vi.fn(async () => ({ term: phrase, translation: "выдать секрет", explanation: "", example: context }));
+    h.deps.enricher.enrich = enrich;
+    const source = { text: phrase, personal: true, context };
+    const preparation = await post("/api/words/prepare", source);
+    expect(preparation.status).toBe(200);
+    expect(enrich).toHaveBeenCalledWith(phrase, undefined, context);
+    const { draft } = await preparation.json();
+    const saved = await post("/api/words", { ...draft, personal: true, roomId: sharedRoomId });
+    expect(saved.status).toBe(200);
+    const { id } = await saved.json();
+    const personal = await personalRoom(h.db, user.id);
+    expect((await h.db.select().from(words)).find((word) => word.id === id)).toMatchObject({ term: phrase, roomId: personal?.id });
+    expect((await h.db.select().from(cards)).filter((card) => card.wordId === id)).toMatchObject([{ userId: user.id }]);
+    expect((await getUserByTelegramId(h.db, 100))?.currentRoomId).toBe(sharedRoomId);
+    expect((await post("/api/words/prepare", source)).status).toBe(409);
+    expect((await post("/api/words", { ...draft, personal: true })).status).toBe(409);
+    expect(await (await get("/api/translate")).json()).toEqual(result);
   });
 
   it("открывает разбор после слова, принимает переход пока модель думает и кэширует результат", async () => {

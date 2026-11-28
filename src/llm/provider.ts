@@ -207,8 +207,8 @@ export class ProviderRouter implements WordEnricher, ExerciseTutor {
   talkReply(input: TalkInput): Promise<string> {
     return this.active.talkReply(input);
   }
-  guessWord(clue: string, history: WordGuessHistory): Promise<WordGuess> {
-    return this.active.guessWord(clue, history);
+  guessWord(clue: string, history: WordGuessHistory, spelling?: string): Promise<WordGuess> {
+    return this.active.guessWord(clue, history, spelling);
   }
   reviewWordGuess(input: WordGuessReviewInput): Promise<WordGuessReview> {
     return this.active.reviewWordGuess(input);

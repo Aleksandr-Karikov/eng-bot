@@ -17,8 +17,9 @@ export const haptic = {
 };
 
 /** Нативная кнопка «Назад» в шапке Telegram, пока экран открыт. */
-export function useBackButton(onBack: () => void): void {
+export function useBackButton(onBack: () => void, enabled = true): void {
   useEffect(() => {
+    if (!enabled) return;
     let off: (() => void) | undefined;
     safe(() => {
       backButton.mount();
@@ -29,7 +30,7 @@ export function useBackButton(onBack: () => void): void {
       off?.();
       safe(() => backButton.hide());
     };
-  }, [onBack]);
+  }, [onBack, enabled]);
 }
 
 /** Подтверждение опасного действия: нативное окно Telegram, вне его — обычный confirm. */

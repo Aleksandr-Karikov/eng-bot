@@ -31,7 +31,7 @@ export interface WordGuessRound {
   revision: number;
   total: number;
   attemptLimit: number;
-  current: { term: string; translation: string; turns: WordGuessHistory; result?: WordGuessResult } | null;
+  current: { term: string; translation: string; turns: WordGuessHistory; hint?: string; result?: WordGuessResult } | null;
   results: WordGuessResult[];
 }
 
@@ -43,6 +43,7 @@ type GuessWord = {
   translation: string;
   forms: string[];
   phrase: string;
+  example: string;
   previousAttempts?: number | null;
   turns: WordGuessHistory;
   result?: WordGuessResult;
@@ -61,7 +62,10 @@ function show(round: Round | null): Reply {
     status: 200,
     body: { ok: true, round: round && {
       id: round.id, revision: round.revision, total: round.words.length, attemptLimit: ATTEMPTS,
-      current: word ? { term: word.term, translation: word.translation, turns: word.turns, result: word.result } : null,
+      current: word ? {
+        term: word.term, translation: word.translation, turns: word.turns,
+        hint: word.turns.length && !word.result ? maskedExample(word) : undefined, result: word.result,
+      } : null,
       results: round.words.flatMap(({ result }) => result ? [result] : []),
     } },
   };
@@ -75,6 +79,20 @@ function matchesGuess(guess: string, forms: string[]): boolean {
   const normalized = normalizeTerm(guess).replace(/[’‘`]/g, "'")
     .replace(/^[“"]+|[.!?…"”]+$/g, "").replace(/^(?:a|an|the|to) /, "");
   return Boolean(normalized) && forms.some((term) => termPattern(term).exec(normalized)?.[0] === normalized);
+}
+
+function spellingHint(term: string): string {
+  return normalizeTerm(term).replace(/^to /, "")
+    .replace(/[a-z]+/g, (letters) => letters.length > 2 ? letters[0] + "·".repeat(letters.length - 1) : "·".repeat(letters.length));
+}
+
+function maskedExample(word: GuessWord): string | undefined {
+  for (const example of [word.example, word.phrase]) {
+    const normalized = example.replace(/[’‘`]/g, "'");
+    let masked = normalized;
+    for (const form of word.forms) masked = masked.replace(new RegExp(termPattern(form).source, "giu"), "____");
+    if (masked !== normalized && /[a-z]/i.test(masked)) return masked;
+  }
 }
 
 export class AppWordGuess {
@@ -122,6 +140,7 @@ export class AppWordGuess {
         translation: row.translation,
         forms: [row.term, ...(JSON.parse(row.forms) as WordGrammar["forms"]).map(({ form }) => form).filter(Boolean)],
         phrase: storedCollocations(row)?.items[0]?.phrase || row.example,
+        example: row.example,
         previousAttempts: row.playedAt ? row.previous : undefined,
         turns: [],
       })),
@@ -170,7 +189,8 @@ export class AppWordGuess {
         if (!quota.allowed) return fail(429, quota.refusal);
         let reply: WordGuess;
         try {
-          reply = await this.deps.tutor.guessWord(clue, word.turns);
+          const spelling = word.turns.length ? spellingHint(word.term) : undefined;
+          reply = await this.deps.tutor.guessWord(clue, word.turns, spelling);
         } catch {
           console.error("Word guess reply failed");
           return fail(503, "Собеседник не ответил. Попробуй отправить подсказку ещё раз.");
@@ -183,7 +203,9 @@ export class AppWordGuess {
             ? reply.phrase : word.phrase;
           await this.finish(user, word, won ? attempts : null, phrase);
         }
-        word.turns = [...word.turns, { clue, guess: reply.guess, question: won || word.result ? "" : reply.question }];
+        const repeated = !won && word.turns.some(({ guess }) => guess && matchesGuess(reply.guess, [guess]));
+        const question = repeated ? "In what situation would you use this word?" : reply.question;
+        word.turns = [...word.turns, { clue, guess: repeated ? "" : reply.guess, question: won || word.result ? "" : question }];
       }
       round.revision++;
       return show(round);
@@ -211,11 +233,12 @@ export class AppWordGuess {
     const { db, now, tutor } = this.deps;
     if (!tutor.reviewWordGuess) return fail(503, "Разбор пока недоступен.");
     const clues = word.turns.map(({ clue }) => clue);
+    const missedGuesses = [...new Set(word.turns.map(({ guess }) => guess).filter((guess) => guess && !matchesGuess(guess, word.forms)))];
     try {
       const quota = await checkAndCount(db, { kind: "word_guess", userId: user.id, timeZone: user.timezone, now: now() });
       if (!quota.allowed) return fail(429, quota.refusal);
       const { term, translation } = word;
-      const review = await tutor.reviewWordGuess({ term, translation, clues, needExample });
+      const review = await tutor.reviewWordGuess({ term, translation, clues, needExample, ...(missedGuesses.length ? { missedGuesses } : {}) });
       const example = needExample ? review.example.trim() : "";
       if (needExample && (!example || word.forms.some((form) => revealsDialogueWord(example, form)))) {
         return fail(503, "Не получилось подобрать пример. Попробуй ещё раз.");
@@ -225,7 +248,8 @@ export class AppWordGuess {
         wrong.trim() && right.trim() && wrong.trim() !== right.trim()
         && source.some((clue) => clue.includes(normalizeTerm(wrong))),
       ).slice(0, 6);
-      return { status: 200, body: { ok: true, feedback: { fixes, example, hadClues: clues.length > 0 } } };
+      const distinction = missedGuesses.length ? review.distinction?.trim() : "";
+      return { status: 200, body: { ok: true, feedback: { fixes, example, hadClues: clues.length > 0, ...(distinction ? { distinction } : {}) } } };
     } catch {
       console.error("Word guess feedback failed");
       return fail(503, "Не получилось разобрать подсказки. Попробуй ещё раз.");

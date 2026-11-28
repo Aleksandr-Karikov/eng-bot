@@ -49,6 +49,7 @@ function Feedback({ id, index }: { id: string; index: number }) {
     <section className="word-guess-feedback" aria-label="Разбор подсказок">
       <LanguageFixes fixes={data.fixes} lang="en" />
       {data.fixes.length === 0 && data.hadClues && <Text className="hint">Явных ошибок в подсказках нет.</Text>}
+      {data.distinction && <Text><b>Что уточнить</b> {data.distinction}</Text>}
       {data.example && (
         <div className="word-guess-turn">
           <Text weight="2">Как можно объяснить</Text>
@@ -155,9 +156,15 @@ export function WordGuessScreen({ onExit }: { onExit: () => void }) {
               event.preventDefault();
               if (clue.trim()) move("clue");
             }}>
+              {current.hint && (
+                <div className="word-guess-feedback">
+                  <Text weight="2">Пример употребления</Text>
+                  <Text lang="en">{current.hint}</Text>
+                </div>
+              )}
               <Text className="hint">{current.turns.length === 0
                 ? "Опиши слово по-английски, не называя его."
-                : `Уточнений осталось · ${attemptLimit - current.turns.length}`}</Text>
+                : `Уточни, где употребляют слово или чем оно отличается от похожих. Осталось попыток: ${attemptLimit - current.turns.length}.`}</Text>
               <Textarea aria-label="Подсказка по-английски" lang="en" placeholder={current.turns.length ? "Уточни подсказку" : "It’s something you…"}
                 value={clue} maxLength={400} readOnly={busy} onChange={(event) => setClue(event.target.value)} />
               {errorNotice}

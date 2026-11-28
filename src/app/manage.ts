@@ -12,7 +12,7 @@ import { KNOW_STAGE } from "../services/goals";
 import { isSpacedReview, learningSelection } from "../services/learning";
 import { isStormHard } from "../services/storm";
 import { checkAndCount, checkAndCountWord, QUOTAS, wordsLeft } from "../services/limits";
-import { getRoom, isMember, listUserRooms } from "../services/rooms";
+import { ensurePersonalRoom, getRoom, isMember, listUserRooms } from "../services/rooms";
 import { isLearned } from "../services/stats";
 import { ACTIVE_LEARNING_CHOICES, DEFAULT_ACTIVE_LEARNING_LIMIT, DEFAULT_NEW_PER_DAY, MAX_LEARNING_LIMIT, setActiveLearningLimit, setNewPerDay, updateUser, type UserPatch } from "../services/users";
 import { deleteWord, getWord, listRoomWords, parseAddInput, saveWord, setMnemonic, setUsefulness, updateWord, findWord, normalizeTerm } from "../services/words";
@@ -268,20 +268,25 @@ export async function appChangeSetting(deps: Deps, user: User, body: Record<stri
 }
 
 /** ➕ Слово из приложения, шаг 1: черновик (как /add) — перевод, транскрипция, пример, полезность, запоминалка. */
-export async function appPrepareWord(deps: Deps, user: User, body: { text?: unknown }) {
+export async function appPrepareWord(deps: Deps, user: User, body: { text?: unknown; personal?: unknown; context?: unknown }) {
   const parsed = typeof body.text === "string" ? parseAddInput(body.text.slice(0, 200)) : null;
   if (!parsed) return { status: 400, body: { ok: false, error: "Напиши слово или фразу" } };
-  if (user.currentRoomId == null) return { status: 400, body: { ok: false, error: "Сначала выбери комнату в настройках" } };
+  const personal = body.personal === true;
+  const now = deps.now();
+  const roomId = personal ? (await ensurePersonalRoom(deps.db, user.id, now)).id : user.currentRoomId;
+  if (roomId == null) return { status: 400, body: { ok: false, error: "Сначала выбери комнату в настройках" } };
   // Два лимита, и оба нужны. `wordsLeft` отвечает на «есть ли куда сохранять» — иначе человек
   // готовил бы черновик, зная, что сохранить не сможет. `draft` считает сам вызов модели: без него
   // `prepare` зовёт `enrich` и `mnemonics`, но ничего не записывает, поэтому перебор разных слов
   // давал неограниченные платные вызовы.
-  const left = await wordsLeft(deps.db, { userId: user.id, timeZone: user.timezone, now: deps.now() });
+  const left = await wordsLeft(deps.db, { userId: user.id, timeZone: user.timezone, now });
   if (left.left <= 0) return { status: 429, body: { ok: false, error: QUOTAS[left.kind].refusal } };
-  const draftQuota = await checkAndCount(deps.db, { userId: user.id, kind: "draft", timeZone: user.timezone, now: deps.now() });
+  const draftQuota = await checkAndCount(deps.db, { userId: user.id, kind: "draft", timeZone: user.timezone, now });
   if (!draftQuota.allowed) return { status: 429, body: { ok: false, error: draftQuota.refusal } };
-  const prepared = await prepareWord(deps, user.currentRoomId, parsed);
-  if (prepared.status === "exists") return { status: 409, body: { ok: false, error: `«${prepared.term}» уже есть в комнате` } };
+  const context = personal ? text(body.context, 500) : "";
+  const prepared = await prepareWord(deps, roomId, { ...parsed, context: context || undefined });
+  const destination = personal ? "в личном словаре" : "в комнате";
+  if (prepared.status === "exists") return { status: 409, body: { ok: false, error: `«${prepared.term}» уже есть ${destination}` } };
   if (prepared.status === "no-english") return { status: 422, body: { ok: false, error: `Не получилось подобрать ${langForms().neut} слово для «${prepared.term}» — напиши ${langForms().adv}` } };
   return { status: 200, body: { ok: true, draft: prepared.draft } };
 }
@@ -293,10 +298,13 @@ export async function appAddWord(deps: Deps, user: User, body: Record<string, un
   const term = text(body.term, 120);
   const translation = text(body.translation, 300);
   if (!term || !translation) return { status: 400, body: { ok: false, error: "Нужны слово и перевод" } };
-  if (user.currentRoomId == null) return { status: 400, body: { ok: false, error: "Сначала выбери комнату в настройках" } };
+  const personal = body.personal === true;
+  const now = deps.now();
+  const roomId = personal ? (await ensurePersonalRoom(deps.db, user.id, now)).id : user.currentRoomId;
+  if (roomId == null) return { status: 400, body: { ok: false, error: "Сначала выбери комнату в настройках" } };
   const usefulness = typeof body.usefulness === "number" && [1, 2, 3].includes(body.usefulness) ? body.usefulness : null;
   const result = await saveWord(deps.db, {
-    roomId: user.currentRoomId,
+    roomId,
     addedBy: user.id,
     draft: {
       term,
@@ -309,14 +317,15 @@ export async function appAddWord(deps: Deps, user: User, body: Record<string, un
       usefulness,
       usefulnessNote: text(body.usefulnessNote, 300),
     },
-    now: deps.now(),
+    now,
   });
-  if (result.status === "duplicate") return { status: 409, body: { ok: false, error: `«${term}» уже есть в комнате` } };
+  const destination = personal ? "в личном словаре" : "в комнате";
+  if (result.status === "duplicate") return { status: 409, body: { ok: false, error: `«${term}» уже есть ${destination}` } };
   if (result.status === "no-room") return { status: 400, body: { ok: false, error: "Комнату уже удалили" } };
   if (result.status === "too-long") return { status: 400, body: { ok: false, error: `Слишком длинно: до ${result.limit} символов. Для фразы такого размера лучше разбить на слова` } };
   // Расход — только за действительно сохранённое слово: дубль и удалённая комната места не занимают.
-  await checkAndCountWord(deps.db, { userId: user.id, timeZone: user.timezone, now: deps.now() });
-  void broadcastWord(deps, result.word, result.members, user).catch((err) => console.error("App word broadcast failed", err));
+  await checkAndCountWord(deps.db, { userId: user.id, timeZone: user.timezone, now });
+  if (!personal) void broadcastWord(deps, result.word, result.members, user).catch((err) => console.error("App word broadcast failed", err));
   return { status: 200, body: { ok: true, id: result.word.id } };
 }
 

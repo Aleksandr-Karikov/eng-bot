@@ -249,7 +249,7 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
   // ➕ Новое слово: черновик (перевод готовит модель), потом сохранение. Раньше /api/words/:id — иначе «prepare» стал бы id.
   app.post("/api/words/prepare", async (c) => {
     const r = await appPrepareWord(deps, c.get("user"), await readBody(c));
-    return c.json(r.body, r.status as 200 | 400 | 409 | 422);
+    return c.json(r.body, r.status as 200 | 400 | 409 | 422 | 429);
   });
   app.post("/api/words", async (c) => {
     const r = await appAddWord(deps, c.get("user"), await readBody(c));

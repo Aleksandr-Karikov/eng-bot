@@ -347,6 +347,7 @@ body {
 .word-guess-results { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .translate-directions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .translate-directions button { white-space: normal; min-height: 44px; padding-inline: 8px; }
+[data-vocabulary-source] { -webkit-user-select: text; user-select: text; }
 .daily-task { gap: 8px; }
 .daily-task-head { display: flex; justify-content: space-between; gap: 8px; }
 .daily-task-head .word-guess-phrase { white-space: nowrap; }

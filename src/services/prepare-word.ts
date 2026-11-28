@@ -19,7 +19,7 @@ export type PreparedWord =
 export async function prepareWord(
   deps: Pick<Deps, "db" | "enricher" | "tutor" | "frequency">,
   roomId: number,
-  input: { term: string; translation?: string },
+  input: { term: string; translation?: string; context?: string },
 ): Promise<PreparedWord> {
   let { term, translation } = input;
   const lang = EN;
@@ -27,8 +27,9 @@ export async function prepareWord(
   const fromRussian = isRussian(term, lang);
   if (!fromRussian && (await findWord(deps.db, roomId, term))) return { status: "exists", term };
 
-  const enrich = deps.enricher
-    .enrich(term, translation)
+  const enrich = (input.context
+    ? deps.enricher.enrich(term, translation, input.context)
+    : deps.enricher.enrich(term, translation))
     .then(async (e) => (await rateUsefulness([{ ...e, term: e.term ?? term }], deps.frequency))[0])
     .catch((err): Enrichment | undefined => {
       console.error("Enrichment failed", term, err);

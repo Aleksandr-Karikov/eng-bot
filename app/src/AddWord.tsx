@@ -12,14 +12,21 @@ import { haptic, notify, useBackButton } from "./telegram";
  * Новое слово: пишешь слово или фразу (можно по-русски — подберётся английское), бот готовит карточку,
  * перевод и объяснение можно поправить, «Добавить» — в комнату, друзьям приходит «знаешь?». Можно добавлять подряд.
  */
-export function AddWord({ onExit }: { onExit: () => void }) {
-  const [text, setText] = useState("");
+export function AddWord({ onExit, initialText = "", context, personal = false, onAdded }: {
+  onExit: () => void; initialText?: string; context?: string; personal?: boolean; onAdded?: (term: string) => void;
+}) {
+  const [text, setText] = useState(initialText);
   const [draft, setDraft] = useState<WordDraft>();
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState<string[]>([]);
+  const [error, setError] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   // Назад с карточки — к вводу, с ввода — к списку слов.
-  const back = useCallback(() => (draft ? setDraft(undefined) : onExit()), [draft, onExit]);
+  const back = useCallback(() => {
+    if (draft) {
+      if (!busy) setDraft(undefined);
+    } else onExit();
+  }, [draft, busy, onExit]);
   useBackButton(back);
   useEffect(() => {
     if (!draft) input.current?.focus();
@@ -28,32 +35,39 @@ export function AddWord({ onExit }: { onExit: () => void }) {
   const prepare = useCallback(async () => {
     if (busy || !text.trim()) return;
     setBusy(true);
+    setError(undefined);
     try {
-      setDraft(await prepareWord(text));
+      setDraft(await prepareWord(text, personal, context));
     } catch (err) {
       haptic.done(false);
-      notify(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      if (personal) setError(message);
+      else notify(message);
     } finally {
       setBusy(false);
     }
-  }, [busy, text]);
+  }, [busy, text, personal, context]);
 
   const save = useCallback(async () => {
     if (busy || !draft?.translation.trim()) return;
     setBusy(true);
+    setError(undefined);
     try {
-      await addWord(draft);
+      await addWord(draft, personal);
       haptic.done(true);
+      if (onAdded) return onAdded(draft.term);
       setAdded((a) => [draft.term, ...a]);
       setDraft(undefined);
       setText("");
     } catch (err) {
       haptic.done(false);
-      notify(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      if (personal) setError(message);
+      else notify(message);
     } finally {
       setBusy(false);
     }
-  }, [busy, draft]);
+  }, [busy, draft, onAdded, personal]);
 
   const native = useBottomButtons(
     busy ? undefined : draft ? { text: "Добавить", onClick: () => void save() } : { text: "Подготовить карточку", onClick: () => void prepare() },
@@ -62,10 +76,14 @@ export function AddWord({ onExit }: { onExit: () => void }) {
 
   return (
     <List>
+      {personal && <div className="form-buttons"><Button mode="plain" disabled={Boolean(draft && busy)} onClick={onExit}>К переводу</Button></div>}
       {!draft ? (
-        <Section header="Новое слово" footer={studyLanguage().code === "en" ? "Слово или фразу, можно с переводом через тире: bank — берег. Можно по-русски — подберу английское." : `Слово или фразу, можно с переводом через тире. Можно по-русски — подберу ${studyLanguage().neut}.`}>
+        <Section header={personal ? "В личный словарь" : "Новое слово"} footer={personal
+          ? "Впиши или поправь английское слово или фразу."
+          : studyLanguage().code === "en" ? "Слово или фразу, можно с переводом через тире: bank — берег. Можно по-русски — подберу английское." : `Слово или фразу, можно с переводом через тире. Можно по-русски — подберу ${studyLanguage().neut}.`}>
           <Input
             ref={input}
+            aria-label="Слово или фраза"
             placeholder="Например: cut to the chase"
             value={text}
             disabled={busy}
@@ -98,6 +116,7 @@ export function AddWord({ onExit }: { onExit: () => void }) {
         </Section>
       )}
 
+      {error && <Text role="alert" className="danger draft-extra">{error}</Text>}
       {busy && (
         <div className="center checking">
           <Spinner size="m" />

@@ -5,18 +5,33 @@ import type { TranslationDirection } from "../../src/llm/tutor";
 import { answerAppTranslation, ApiError, getAppTranslation, startAppTranslation } from "./api";
 import { LanguageFixes } from "./LanguageFixes";
 import { useBackButton } from "./telegram";
+import { AddWord } from "./AddWord";
 
 const DIRECTIONS = [
   { id: "ru-en", label: "На английский", description: "Русский → английский" },
   { id: "en-ru", label: "На русский", description: "Английский → русский" },
 ] as const;
 
+type VocabularyDraft = { text: string; context: string };
+
+function selectedVocabulary(): VocabularyDraft | undefined {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+  const node = selection.getRangeAt(0).commonAncestorContainer;
+  const source = (node instanceof Element ? node : node.parentElement)?.closest("[data-vocabulary-source]");
+  const text = selection.toString().trim();
+  if (source && /[a-z]/i.test(text) && text.length <= 120) return { text, context: source.textContent ?? "" };
+}
+
 export function TranslateScreen({ onExit }: { onExit: () => void }) {
-  useBackButton(onExit);
   const [exercise, setExercise] = useState<AppTranslation | null>();
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState<VocabularyDraft>();
+  const [saved, setSaved] = useState<string>();
+  const selectionAtPress = useRef<VocabularyDraft>();
+  useBackButton(onExit, !adding);
   const pending = useRef(false);
   useEffect(() => {
     let active = true;
@@ -36,6 +51,7 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
     try {
       setExercise((await request()).exercise);
       setAnswer("");
+      setSaved(undefined);
     } catch (err) {
       if (err instanceof ApiError && err.status === 410) setExercise(null);
       setError(err instanceof Error ? err.message : "Не получилось продолжить.");
@@ -44,6 +60,10 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
       setBusy(false);
     }
   };
+  if (adding) return (
+    <AddWord personal initialText={adding.text} context={adding.context} onExit={() => setAdding(undefined)}
+      onAdded={(term) => { setSaved(term); setAdding(undefined); }} />
+  );
   if (exercise === undefined) return error
     ? <Placeholder header="Перевод недоступен" description={error}
       action={<Button onClick={() => void run(getAppTranslation)}>Попробовать снова</Button>} />
@@ -69,7 +89,7 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
         <>
           <section className="word-guess-target" aria-label="Предложение для перевода">
             <Text className="hint">Переведи</Text>
-            <Text weight="2" lang={lang === "en" ? "ru" : "en"}>{exercise.source}</Text>
+            <Text weight="2" lang={lang === "en" ? "ru" : "en"} data-vocabulary-source={lang === "ru" && result ? "" : undefined}>{exercise.source}</Text>
           </section>
           {result ? (
             <div className="word-guess-turn">
@@ -78,10 +98,20 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
                 {result.review && <Text weight="2">{result.review.correct ? "Перевод верный" : "Есть что поправить"}</Text>}
                 {result.review?.verdict && <Text className="hint">{result.review.verdict}</Text>}
                 <LanguageFixes fixes={result.review?.fixes ?? []} lang={lang} />
-                <Text><b>Один из вариантов</b> <span lang={lang}>{result.reference}</span></Text>
-                {result.review?.natural && <Text lang={lang}>{result.review.natural}</Text>}
+                <Text><b>Один из вариантов</b> <span lang={lang} data-vocabulary-source={lang === "en" ? "" : undefined}>{result.reference}</span></Text>
+                {result.review?.natural && <Text lang={lang} data-vocabulary-source={lang === "en" ? "" : undefined}>{result.review.natural}</Text>}
               </section>
               <div className="actions">
+                {saved && <Text className="hint" role="status">«{saved}» добавлено в личный словарь.</Text>}
+                <Text className="hint">Выдели в английском тексте слово или фразу, которую хочешь запомнить.</Text>
+                <Button size="m" mode="bezeled" stretched disabled={busy}
+                  onPointerDown={() => { selectionAtPress.current = selectedVocabulary(); }}
+                  onClick={(event) => {
+                    const selected = (event.detail ? selectionAtPress.current : undefined) ?? selectedVocabulary();
+                    const context = lang === "en" ? result.reference : exercise.source;
+                    selectionAtPress.current = undefined;
+                    setAdding(selected ?? { text: "", context });
+                  }}>В личный словарь</Button>
                 <Button size="l" stretched loading={busy} disabled={busy} onClick={() => start(exercise.direction)}>Следующее предложение</Button>
               </div>
             </div>

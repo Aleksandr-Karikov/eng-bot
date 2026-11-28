@@ -322,8 +322,8 @@ export class ClaudeCodeEnricher implements WordEnricher, ExerciseTutor {
     return parseTalkReply(await this.ask(buildTalkReplyPrompt(input), Math.max(this.opts.timeoutMs, 45_000)));
   }
 
-  async guessWord(clue: string, history: WordGuessHistory): Promise<WordGuess> {
-    return parseWordGuess(await this.ask(buildWordGuessPrompt(clue, history), Math.max(this.opts.timeoutMs, 30_000)));
+  async guessWord(clue: string, history: WordGuessHistory, spelling?: string): Promise<WordGuess> {
+    return parseWordGuess(await this.ask(buildWordGuessPrompt(clue, history, spelling), Math.max(this.opts.timeoutMs, 30_000)));
   }
 
   async reviewWordGuess(input: WordGuessReviewInput): Promise<WordGuessReview> {
