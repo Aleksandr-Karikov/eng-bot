@@ -13,7 +13,7 @@ import { autoVoice } from "../services/voice";
 import { decide, listSets, nextSetItems, setSetTarget, setTarget, setTargetChoices, starterSet, undoDecision, type SetDecision } from "../services/word-sets";
 import { cards as cardsTable, roomMembers, setItems, wordSets } from "../db/schema";
 import { count, eq } from "drizzle-orm";
-import { progressReport } from "../services/progress";
+import { progressDashboard, progressFriends, progressReport } from "../services/progress";
 import { bossEnabled, bossFeed, bossOf, buyPiercingRune, buyUpgrade, coinState, personalDamage, settledBank, UPGRADES } from "../services/boss";
 import { answerExercise, explanationPrompt, grammarExerciseWithTopic, listTopics, topicView } from "../services/grammar-topics";
 import { checkAndCount } from "../services/limits";
@@ -384,10 +384,20 @@ async function fromTelegram(api: Api | undefined, word: Word): Promise<Buffer | 
   return response.ok ? Buffer.from(await response.arrayBuffer()) : undefined;
 }
 
-/** 📊 Прогресс: серия, выучено, календарь занятий, прогноз повторений, цель комнаты, темы ошибок. */
 export async function appProgress(deps: Deps, user: User) {
   const room = user.currentRoomId != null ? await getRoom(deps.db, user.currentRoomId) : undefined;
-  return progressReport(deps.db, user, room, deps.now());
+  const [report, friends] = await Promise.all([
+    progressReport(deps.db, user, room, deps.now()),
+    progressFriends(deps.db, user.id),
+  ]);
+  return { ...report, shareProgress: user.shareProgress, friends: friends.map(({ id, name }) => ({ id, name })) };
+}
+
+export async function appFriendProgress(deps: Deps, user: User, id: number) {
+  const friend = (await progressFriends(deps.db, user.id)).find((friend) => friend.id === id);
+  if (!friend) return undefined;
+  const { calendar, week } = await progressDashboard(deps.db, friend, deps.now());
+  return { id: friend.id, name: friend.name, calendar, week };
 }
 
 /**

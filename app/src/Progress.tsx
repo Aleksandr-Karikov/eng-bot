@@ -1,6 +1,6 @@
-import { Cell, List, Placeholder, Progress as Bar, Section, Spinner, Text, Title } from "@telegram-apps/telegram-ui";
+import { Button, Cell, List, Placeholder, Progress as Bar, Section, Select, Spinner, Switch, Text, Title } from "@telegram-apps/telegram-ui";
 import { useEffect, useState } from "react";
-import { getProgress, type Progress } from "./api";
+import { getFriendProgress, getProgress, setProgressSharing, type FriendProgress, type Progress } from "./api";
 import { useBackButton } from "./telegram";
 import { LessonButton } from "./LessonButton";
 
@@ -20,40 +20,95 @@ function plural(n: number, one: string, few: string, many: string): string {
   return many;
 }
 
-/** Прогресс: серия и итоги, календарь занятий, прогноз повторений, цель комнаты, темы ошибок. */
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
 export function ProgressScreen({ onExit }: { onExit: () => void }) {
   const [data, setData] = useState<Progress>();
   const [error, setError] = useState<string>();
-  useBackButton(onExit);
+  const [attempt, setAttempt] = useState(0);
+  const [friendId, setFriendId] = useState(0);
+  useBackButton(friendId ? () => setFriendId(0) : onExit);
 
   useEffect(() => {
-    getProgress()
+    const controller = new AbortController();
+    getProgress(controller.signal)
       .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
-  }, []);
+      .catch((err) => { if (!controller.signal.aborted) setError(errorText(err)); });
+    return () => controller.abort();
+  }, [attempt]);
 
-  if (error) return <Placeholder header="Не получилось загрузить" description={error} />;
-  if (!data) {
-    return (
-      <div className="center">
-        <Spinner size="l" />
-      </div>
-    );
-  }
+  if (error) return <ProgressError error={error} onRetry={() => { setError(undefined); setAttempt(attempt + 1); }} />;
+  if (!data) return <ProgressLoading />;
+
+  return (
+    <List className="progress-list">
+      <Title Component="h1" level="1" weight="2" className="progress-heading">Прогресс</Title>
+      {data.friends.length > 0 && (
+        <Section>
+          <Select header="Чей прогресс" aria-label="Чей прогресс" value={friendId} onChange={(e) => setFriendId(Number(e.target.value))}>
+            <option value={0}>Мой прогресс</option>
+            {data.friends.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          </Select>
+        </Section>
+      )}
+      {friendId ? <FriendDashboard key={friendId} id={friendId} /> : (
+        <>
+          <WeekCharts days={data.week} />
+          <PersonalOverview data={data} />
+        </>
+      )}
+      <ProgressSharing
+        visible={!friendId}
+        shared={data.shareProgress}
+        onShare={(shareProgress) => setData({ ...data, shareProgress })}
+        hasFriends={data.friends.length > 0}
+      />
+      {!friendId && <PersonalDetails data={data} />}
+    </List>
+  );
+}
+
+function ProgressLoading() {
+  return <div className="center" role="status" aria-label="Загрузка прогресса"><Spinner size="l" /></div>;
+}
+
+function ProgressError({ error, onRetry }: { error: string; onRetry: () => void }) {
+  return <Placeholder header="Не получилось загрузить" description={error} action={<Button onClick={onRetry}>Повторить</Button>} />;
+}
+
+function FriendDashboard({ id }: { id: number }) {
+  const [data, setData] = useState<FriendProgress>();
+  const [error, setError] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getFriendProgress(id, controller.signal)
+      .then(setData)
+      .catch((err) => { if (!controller.signal.aborted) setError(errorText(err)); });
+    return () => controller.abort();
+  }, [id, attempt]);
+
+  if (error) return <ProgressError error={error} onRetry={() => { setError(undefined); setAttempt(attempt + 1); }} />;
+  if (!data) return <ProgressLoading />;
+  return (
+    <>
+      <WeekCharts days={data.week} />
+      <Section header="Занятия за 12 недель"><Calendar days={data.calendar} /></Section>
+    </>
+  );
+}
+
+function PersonalOverview({ data }: { data: Progress }) {
   const { stats } = data;
   return (
-    <List>
-      <Title Component="h1" level="1" weight="2" className="progress-heading">Прогресс</Title>
+    <>
       <div className="tiles">
         <Tile icon="🔥" value={stats.streak} label={plural(stats.streak, "день подряд", "дня подряд", "дней подряд")} />
         <Tile icon="✅" value={stats.learned} label="выучено" />
         <Tile icon="📚" value={data.activeLearning} label="в подборке" />
         <Tile icon="🆕" value={stats.fresh} label="ещё не начато" />
       </div>
-      <Text className="hint week-line">
-        За неделю: {stats.reviews7d} {plural(stats.reviews7d, "ответ", "ответа", "ответов")}, начато {data.started7d}{" "}
-        {plural(data.started7d, "новое слово", "новых слова", "новых слов")}
-      </Text>
       <div className="form-buttons lesson-row">
         <LessonButton />
       </div>
@@ -61,7 +116,13 @@ export function ProgressScreen({ onExit }: { onExit: () => void }) {
       <Section header="Занятия за 12 недель">
         <Calendar days={data.calendar} />
       </Section>
+    </>
+  );
+}
 
+function PersonalDetails({ data }: { data: Progress }) {
+  return (
+    <>
       <Section header="Повторения на неделю" footer="Сколько карточек вернётся на повторение в каждый день, если заниматься каждый день.">
         <Forecast days={data.forecast} />
       </Section>
@@ -95,7 +156,103 @@ export function ProgressScreen({ onExit }: { onExit: () => void }) {
         ))}
         {data.resolved.length > 0 && <Cell multiline description={data.resolved.join(", ")}>Отработано недавно</Cell>}
       </Section>
-    </List>
+    </>
+  );
+}
+
+function ProgressSharing({ visible, shared, onShare, hasFriends }: {
+  visible: boolean; shared: boolean; onShare: (share: boolean) => void; hasFriends: boolean;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+
+  async function change(shareProgress: boolean) {
+    setSaving(true);
+    setError(undefined);
+    try {
+      onShare((await setProgressSharing(shareProgress)).shareProgress);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!visible) return null;
+  return (
+    <Section header="Друзья" footer="Участники общих комнат смогут увидеть графики твоих занятий по всем словам и переводам.">
+      {!hasFriends && <Cell multiline>Пока никто из участников общих комнат не открыл свою сводку.</Cell>}
+      <Cell multiline after={<Switch aria-labelledby="progress-share-label" checked={shared} disabled={saving} onChange={(e) => void change(e.target.checked)} />}>
+        <span id="progress-share-label">Показывать мой прогресс друзьям</span>
+      </Cell>
+      {error && <Cell multiline role="alert">Не получилось изменить доступ. {error}</Cell>}
+    </Section>
+  );
+}
+
+function WeekCharts({ days }: { days: Progress["week"] }) {
+  return (
+    <>
+      <Section header="Слова за 7 дней">
+        <WeekChart
+          days={days.map(({ date, reviews, started }) => ({ date, total: reviews, part: started }))}
+          totalLabel="Ответов"
+          labels={["Начато слов", "Другие ответы"]}
+          empty="Ответы на карточки появятся здесь после занятия."
+        />
+      </Section>
+      <Section header="Переводы за 7 дней">
+        <WeekChart
+          days={days.map(({ date, attempts, correct }) => ({ date, total: attempts, part: correct }))}
+          totalLabel="Попыток"
+          labels={["Верно", "С ошибками"]}
+          empty="Проверенных переводов пока нет. История собирается с обновления."
+        />
+      </Section>
+    </>
+  );
+}
+
+type ChartDay = { date: string; total: number; part: number };
+
+function WeekChart({ days, labels, totalLabel, empty }: { days: ChartDay[]; labels: [string, string]; totalLabel: string; empty: string }) {
+  const [pickedDate, setPickedDate] = useState<string>();
+  const max = Math.max(0, ...days.map((day) => day.total));
+  if (!max) return <Cell multiline>{empty}</Cell>;
+
+  const picked = days.find(({ date }) => date === pickedDate);
+  const summary = picked ?? days.reduce((sum, day) => ({
+    total: sum.total + day.total, part: sum.part + day.part,
+  }), { total: 0, part: 0 });
+
+  return (
+    <div className="week-chart">
+      <div className="forecast week-chart-bars">
+        {days.map(({ date, total, part }) => (
+          <button
+            key={date}
+            type="button"
+            className="fc-day chart-day"
+            aria-label={`${dayLabel(date)}. ${labels[0]}: ${part}. ${labels[1]}: ${total - part}.`}
+            aria-pressed={date === pickedDate}
+            onClick={() => setPickedDate(date === pickedDate ? undefined : date)}
+          >
+            <span className="fc-value">{total}</span>
+            <span className="fc-track">
+              <span className="fc-bar chart-stack" style={{ height: `${total ? Math.max(6, total / max * 100) : 0}%` }}>
+                <span className="chart-part" style={{ height: `${total ? part / total * 100 : 0}%` }} />
+              </span>
+            </span>
+            <span className="fc-label">{dayLabel(date)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="chart-summary" role="status">
+        <span className="chart-total">{picked && `${dayLabel(picked.date)} · `}{totalLabel} <b>{summary.total}</b></span>
+        <span className="chart-key">{labels[0]} <b>{summary.part}</b></span>
+        <span className="chart-key chart-key-rest">{labels[1]} <b>{summary.total - summary.part}</b></span>
+      </div>
+    </div>
   );
 }
 

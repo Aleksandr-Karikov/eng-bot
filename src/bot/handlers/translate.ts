@@ -4,7 +4,7 @@ import type { Bot } from "grammy";
 import type { TranslationReview } from "../../llm/tutor";
 import { recordDrillAnswer, recordMistakes } from "../../services/mistakes";
 import { answerCard, getDueItemByCard } from "../../services/review";
-import { translationMaterial } from "../../services/translate";
+import { recordTranslationAttempt, translationMaterial } from "../../services/translate";
 import { background, HTML, type BotContext, type Deps } from "../context";
 import { translateKeyboard, translatePauseKeyboard } from "../keyboards";
 import { drillProgressText, esc, translateDoneText, translateResultText, translateTaskText } from "../texts";
@@ -68,6 +68,7 @@ async function checkAnswer(ctx: BotContext, deps: Deps, session: TranslateSessio
   session.done++;
   if (review.correct) session.correct++;
   const now = deps.now();
+  await recordTranslationAttempt(deps.db, ctx.user.id, review.correct, now);
   const real = review.fixes.filter((f) => !f.slip);
   await recordMistakes(deps.db, ctx.user.id, real, now);
   const progress = task.topic

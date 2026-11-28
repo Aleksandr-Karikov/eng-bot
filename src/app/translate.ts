@@ -4,7 +4,7 @@ import type { User } from "../db/schema";
 import type { TranslationDirection, TranslationReview, TranslationTask } from "../llm/tutor";
 import { checkAndCount } from "../services/limits";
 import { recordStudyActivity } from "../services/study-activities";
-import { translationMaterial } from "../services/translate";
+import { recordTranslationAttempt, translationMaterial } from "../services/translate";
 import { normalizeTerm } from "../services/words";
 
 const TTL = 30 * 60_000;
@@ -94,10 +94,12 @@ export class AppTranslate {
       const { db, now, tutor } = this.deps;
       const { task, direction } = exercise;
       const review = await tutor.reviewTranslation({ task, direction, answer });
+      const checkedAt = now();
       if (review.correct) {
         const sentence = normalizeTerm(task.ru).replace(/[\p{P}\p{S}]/gu, "").trim();
-        await recordStudyActivity(db, user, now(), "translate", sentence, 0);
+        await recordStudyActivity(db, user, checkedAt, "translate", sentence, 0);
       }
+      await recordTranslationAttempt(db, user.id, review.correct, checkedAt);
       exercise.result = { answer, reference, review };
       return show(exercise);
     } catch {

@@ -1,24 +1,32 @@
-import { and, asc, desc, eq, gte, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lte, min, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { cards, drillAnswers, mistakes, reviewLogs, type Room, type User } from "../db/schema";
-import { localParts, nextDate, previousDate } from "../time";
-import { goalProgress, type GoalProgress } from "./goals";
+import { cards, drillAnswers, mistakes, reviewLogs, roomMembers, rooms, translationAttempts, users, type Room, type User } from "../db/schema";
+import { localMoment, localParts, nextDate, previousDate } from "../time";
+import { goalProgress, KNOW_STAGE, type GoalProgress } from "./goals";
 import { RESOLVE_STREAK, resolvedTopics } from "./mistakes";
 import { personalStats, type PersonalStats } from "./stats";
 import { learningSelection, reviewableCards } from "./learning";
 
 /** Сколько дней показывать в календаре занятий (12 недель) и вперёд в прогнозе. */
 const CALENDAR_DAYS = 84;
+const CHART_DAYS = 7;
 const FORECAST_DAYS = 7;
 const DAY_MS = 24 * 60 * 60_000;
 
-export interface ProgressReport {
-  stats: PersonalStats;
-  activeLearning: number;
+type DashboardUser = Pick<User, "id" | "timezone">;
+
+export interface ProgressDashboard {
+  /** Последние семь календарных дней, включая сегодня. */
+  week: Array<{ date: string; reviews: number; started: number; attempts: number; correct: number }>;
   /** Новых слов начато за 7 дней (первый ответ по карточке). */
   started7d: number;
   /** Ответов по дням (локальная дата → сколько), последние CALENDAR_DAYS дней, старые первыми. */
   calendar: Array<{ date: string; count: number }>;
+}
+
+export interface ProgressReport extends ProgressDashboard {
+  stats: PersonalStats;
+  activeLearning: number;
   /** Сколько повторений придёт в ближайшие дни; просроченные — в сегодня. Новые слова не считаются. */
   forecast: Array<{ date: string; count: number }>;
   goal?: GoalProgress & { room: string };
@@ -29,34 +37,62 @@ export interface ProgressReport {
   resolved: string[];
 }
 
+export function progressFriends(db: Db, userId: number) {
+  const myRooms = db.select({ roomId: roomMembers.roomId }).from(roomMembers).where(eq(roomMembers.userId, userId));
+  return db.selectDistinct({ id: users.id, name: users.firstName, timezone: users.timezone })
+    .from(roomMembers)
+    .innerJoin(users, eq(users.id, roomMembers.userId))
+    .innerJoin(rooms, eq(rooms.id, roomMembers.roomId))
+    .where(and(inArray(roomMembers.roomId, myRooms), isNull(rooms.personalOf), ne(users.id, userId), eq(users.shareProgress, true)))
+    .orderBy(asc(users.firstName), asc(users.id));
+}
+
+export async function progressDashboard(db: Db, user: DashboardUser, now: Date): Promise<ProgressDashboard> {
+  const today = localParts(user.timezone, now).date;
+  const calendar: ProgressDashboard["calendar"] = [];
+  for (let i = 0, day = today; i < CALENDAR_DAYS; i++, day = previousDate(day)) {
+    calendar.unshift({ date: day, count: 0 });
+  }
+  const weekDays = calendar.slice(-CHART_DAYS);
+  const weekStart = localMoment(user.timezone, weekDays[0].date, "00:00");
+  const [logs, firstAnswers, attempts] = await Promise.all([
+    db.select({ at: reviewLogs.reviewedAt }).from(reviewLogs)
+      .where(and(eq(reviewLogs.userId, user.id), gte(reviewLogs.reviewedAt, localMoment(user.timezone, calendar[0].date, "00:00")), lte(reviewLogs.reviewedAt, now))),
+    db.select({ at: min(reviewLogs.reviewedAt) }).from(reviewLogs)
+      .where(and(eq(reviewLogs.userId, user.id), lte(reviewLogs.reviewedAt, now)))
+      .groupBy(reviewLogs.cardId)
+      .having(eq(count(sql`case when ${reviewLogs.stage} = ${KNOW_STAGE} then 1 end`), 0)),
+    db.select({ at: translationAttempts.reviewedAt, correct: translationAttempts.correct }).from(translationAttempts)
+      .where(and(eq(translationAttempts.userId, user.id), gte(translationAttempts.reviewedAt, weekStart), lte(translationAttempts.reviewedAt, now))),
+  ]);
+  const byDay = new Map(calendar.map((d) => [d.date, d]));
+  for (const { at } of logs) {
+    const day = byDay.get(localParts(user.timezone, at).date);
+    if (day) day.count++;
+  }
+  const week = weekDays.map(({ date, count }) => ({ date, reviews: count, started: 0, attempts: 0, correct: 0 }));
+  const weekByDay = new Map(week.map((d) => [d.date, d]));
+  const weekAgo = now.getTime() - 7 * DAY_MS;
+  let started7d = 0;
+  for (const { at } of firstAnswers) {
+    if (!at) continue;
+    if (at.getTime() >= weekAgo) started7d++;
+    if (at < weekStart) continue;
+    const day = weekByDay.get(localParts(user.timezone, at).date);
+    if (day) day.started++;
+  }
+  for (const { at, correct } of attempts) {
+    const day = weekByDay.get(localParts(user.timezone, at).date);
+    if (day) {
+      day.attempts++;
+      if (correct) day.correct++;
+    }
+  }
+  return { calendar, week, started7d };
+}
+
 export async function progressReport(db: Db, user: User, room: Room | undefined, now: Date): Promise<ProgressReport> {
   const today = localParts(user.timezone, now).date;
-  const since = new Date(now.getTime() - CALENDAR_DAYS * DAY_MS);
-  const logs = await db
-    .select({ cardId: reviewLogs.cardId, reviewedAt: reviewLogs.reviewedAt })
-    .from(reviewLogs)
-    .where(and(eq(reviewLogs.userId, user.id), gte(reviewLogs.reviewedAt, since)))
-    .orderBy(asc(reviewLogs.id));
-
-  const perDay = new Map<string, number>();
-  for (const l of logs) {
-    const date = localParts(user.timezone, l.reviewedAt).date;
-    perDay.set(date, (perDay.get(date) ?? 0) + 1);
-  }
-  const calendar: ProgressReport["calendar"] = [];
-  let day = today;
-  for (let i = 0; i < CALENDAR_DAYS; i++, day = previousDate(day)) calendar.unshift({ date: day, count: perDay.get(day) ?? 0 });
-
-  // Начатые слова: карточки, у которых первый ответ вообще — в последние 7 дней.
-  const weekAgo = now.getTime() - 7 * DAY_MS;
-  const firstAnswer = new Map<number, number>();
-  const allFirst = await db.select({ cardId: reviewLogs.cardId, at: reviewLogs.reviewedAt }).from(reviewLogs).where(eq(reviewLogs.userId, user.id));
-  for (const l of allFirst) {
-    const prev = firstAnswer.get(l.cardId);
-    if (prev === undefined || l.at.getTime() < prev) firstAnswer.set(l.cardId, l.at.getTime());
-  }
-  const started7d = [...firstAnswer.values()].filter((t) => t >= weekAgo).length;
-
   const { active } = await learningSelection(db, user.id);
   const due = await db
     .select({ due: cards.due })
@@ -72,10 +108,9 @@ export async function progressReport(db: Db, user: User, room: Room | undefined,
   const forecast = forecastDays.map((date) => ({ date, count: perDue.get(date) ?? 0 }));
 
   return {
+    ...await progressDashboard(db, user, now),
     stats: await personalStats(db, user, now),
     activeLearning: active.length,
-    started7d,
-    calendar,
     forecast,
     goal: room ? { room: room.name, ...(await goalProgress(db, room, now)) } : undefined,
     topics: await openTopics(db, user.id),

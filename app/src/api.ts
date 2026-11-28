@@ -8,6 +8,7 @@ import type { WordGuessFeedback, WordGuessRound } from "../../src/app/word-guess
 import type { AppTranslation } from "../../src/app/translate";
 import type { TranslationDirection } from "../../src/llm/tutor";
 import type { DailyTasksState } from "../../src/services/study-activities";
+import type { ProgressReport, ProgressDashboard } from "../../src/services/progress";
 export type { CombatTarget } from "../../src/combat-mobs";
 
 /** Вопрос с вариантами; filled — предложение с верным ответом на месте пропуска. */
@@ -371,19 +372,13 @@ export const claimDailyTask = (id: string, day: string) => postRetry<DailyTasksS
 
 export const saveMistakes = (id: number, save: boolean) => post("/api/mistakes", { id, save });
 
-export interface Progress {
-  stats: { total: number; learned: number; learning: number; fresh: number; reviews7d: number; streak: number };
-  activeLearning: number;
-  started7d: number;
-  calendar: Array<{ date: string; count: number }>;
-  forecast: Array<{ date: string; count: number }>;
-  goal?: { room: string; target: number; done: number; auto: boolean; byUser: Array<{ name: string; count: number }> };
-  topics: Array<{ category: string; count: number; streak: number }>;
-  resolveStreak: number;
-  resolved: string[];
-}
+type ProgressFriend = { id: number; name: string };
+export type Progress = ProgressReport & { shareProgress: boolean; friends: ProgressFriend[] };
+export type FriendProgress = Pick<ProgressDashboard, "week" | "calendar"> & ProgressFriend;
 
-export const getProgress = () => call<Progress & { ok: true }>("/api/progress");
+export const getProgress = (signal: AbortSignal) => call<Progress>("/api/progress", { signal });
+export const getFriendProgress = (id: number, signal: AbortSignal) => call<FriendProgress>(`/api/progress/friends/${id}`, { signal });
+export const setProgressSharing = (shareProgress: boolean) => post<{ shareProgress: boolean }>("/api/progress/share", { shareProgress });
 
 /** 📘 Грамматика: тема в списке и упражнение. Ответ проверяет сервер — приложение его не знает. */
 export interface GrammarTopic {

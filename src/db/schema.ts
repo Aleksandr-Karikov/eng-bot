@@ -17,6 +17,7 @@ export const users = sqliteTable("users", {
   lastDailyTasksNoticeDate: text("last_daily_tasks_notice_date"),
   canDm: integer("can_dm", { mode: "boolean" }).notNull().default(false),
   groupHintSent: integer("group_hint_sent", { mode: "boolean" }).notNull().default(false),
+  shareProgress: integer("share_progress", { mode: "boolean" }).notNull().default(false),
   // Режимы тренажёра (ступени лесенки), см. services/exercises.ts.
   modeEnRu: integer("mode_en_ru", { mode: "boolean" }).notNull().default(true),
   modeRuEn: integer("mode_ru_en", { mode: "boolean" }).notNull().default(true),
@@ -262,6 +263,13 @@ export const studyActivities = sqliteTable("study_activities", {
   kind: text("kind").$type<"explain" | "translate" | "grammar" | "daily">().notNull(),
   energyDeci: integer("energy_deci").notNull(),
 }, (t) => [index("study_activities_user_day_idx").on(t.userId, t.day)]);
+
+export const translationAttempts = sqliteTable("translation_attempts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  correct: integer("correct", { mode: "boolean" }).notNull(),
+  reviewedAt: integer("reviewed_at", { mode: "timestamp_ms" }).notNull(),
+}, (t) => [index("translation_attempts_user_time_idx").on(t.userId, t.reviewedAt)]);
 
 /** Предложения с пропуском для ступени «вставь по смыслу»; общие для всех участников комнаты. */
 export const clozeSentences = sqliteTable("cloze_sentences", {

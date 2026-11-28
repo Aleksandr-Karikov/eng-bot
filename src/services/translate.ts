@@ -1,7 +1,7 @@
 import { and, eq, inArray, lt, ne, or, isNull } from "drizzle-orm";
 import { State } from "ts-fsrs";
 import type { Db } from "../db/client";
-import { cards, words } from "../db/schema";
+import { cards, translationAttempts, words } from "../db/schema";
 import type { TranslationInput } from "../llm/tutor";
 import { mistakeProfile, recentMistakes } from "./mistakes";
 import { LEARNED_STABILITY_DAYS } from "./stats";
@@ -9,6 +9,10 @@ import { learningSelection } from "./learning";
 
 const TOPICS = 4;
 const WORDS = 6;
+
+export async function recordTranslationAttempt(db: Db, userId: number, correct: boolean, now: Date): Promise<void> {
+  await db.insert(translationAttempts).values({ userId, correct, reviewedAt: now });
+}
 
 export interface TranslationMaterial extends TranslationInput {
   /** term → карточка ученика, чтобы засчитать верно употреблённое слово. */

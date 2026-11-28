@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { cards, mistakes, reviewLogs } from "../src/db/schema";
+import { cards, mistakes, reviewLogs, translationAttempts } from "../src/db/schema";
 import type { ExerciseTutor, TranslationInput, TranslationReview, TranslationTask } from "../src/llm/tutor";
 import { buildTranslationTaskPrompt } from "../src/llm/tutor";
 import { recordMistakes } from "../src/services/mistakes";
@@ -86,6 +86,7 @@ describe("🇷🇺→🇬🇧 /translate", () => {
     expect(result).toContain("счёт заново");
     expect((await h.db.select().from(mistakes).where(eq(mistakes.userId, user.id))).map((m) => m.wrong)).toEqual(["we are late", "we late"]);
     expect(await h.db.select().from(reviewLogs)).toEqual([]);
+    expect(await h.db.select().from(translationAttempts)).toMatchObject([{ userId: user.id, correct: false, reviewedAt: T0 }]);
   });
 
   it("«🤷 Не знаю» shows a translation and waits for «▶ Дальше»; «⏹ Хватит» sums up", async () => {
@@ -94,6 +95,7 @@ describe("🇷🇺→🇬🇧 /translate", () => {
     await vi.waitFor(() => expect(sent(h).some((t) => t.includes("Мы немного опаздываем"))).toBe(true));
     await h.bot.handleUpdate(h.callback(100, buttonData(h.calls, "🤷 Не знаю")));
     await vi.waitFor(() => expect(sent(h).some((t) => t.includes("Можно так") && t.includes("running a bit late"))).toBe(true));
+    expect(await h.db.select().from(translationAttempts)).toEqual([]);
     // Пока не нажал «Дальше», следующего предложения нет, а текст не становится ни ответом, ни новым словом.
     expect(sent(h).some((t) => t.includes("Это окупится"))).toBe(false);
     await h.bot.handleUpdate(h.message(100, "hmm"));

@@ -183,7 +183,8 @@ describe("игра «Объясни слово»", () => {
     h.deps.tutor.translationTask = vi.fn()
       .mockResolvedValueOnce(task).mockResolvedValueOnce(task)
       .mockResolvedValueOnce({ ...task, ru: "Открой дверь.", en: "Open the door." })
-      .mockResolvedValueOnce({ ...task, ru: "Погаси свет.", en: "Turn off the light." });
+      .mockResolvedValueOnce({ ...task, ru: "Погаси свет.", en: "Turn off the light." })
+      .mockResolvedValue(task);
     h.deps.tutor.reviewTranslation = vi.fn().mockResolvedValue({
       correct: true, fixes: [], corrected: "", natural: "", usedWord: null, verdict: "Верно.",
     });
@@ -209,6 +210,14 @@ describe("игра «Объясни слово»", () => {
     const last = await translation("ru-en", another.id);
     await submit(last.id, "Turn off the light.");
     expect((await state()).tasks[1].progress).toBe(3);
+    vi.mocked(h.deps.tutor.reviewTranslation).mockResolvedValueOnce({
+      correct: false, fixes: [], corrected: "", natural: "", usedWord: null, verdict: "Неверно.",
+    });
+    const wrong = await translation("ru-en", last.id);
+    expect((await submit(wrong.id, "Open the window.")).status).toBe(200);
+    const skipped = await translation("ru-en", wrong.id);
+    expect((await post("/api/translate/answer", { id: skipped.id, skip: true })).status).toBe(200);
+    expect((await (await get("/api/progress")).json()).week.at(-1)).toMatchObject({ attempts: 5, correct: 4 });
 
     const own = await h.db.select().from(cards);
     await h.db.insert(reviewLogs).values([...own.slice(0, 5), own[0], own[5]].map(({ id }, index) => ({

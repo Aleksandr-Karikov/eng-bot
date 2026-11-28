@@ -13,10 +13,10 @@ import type { Deps } from "../bot/context";
 import type { User } from "../db/schema";
 import { undoAnswer } from "../services/review";
 import { takeLearningWord } from "../services/learning";
-import { adoptDeviceTimeZone } from "../services/users";
+import { adoptDeviceTimeZone, updateUser } from "../services/users";
 import { isTimeZone, localParts } from "../time";
 import { exampleTranslation } from "../services/words";
-import { QUEUE_MODES, appAnswer, appAudio, appBoss, appBuyUpgrade, appCombat, appGrammar, appGrammarAnswer, appGrammarAsk, appGrammarTopic, appSetDecide, appSetItems, appSetSetTarget, appSetTarget, appSets, setItemForAudio, appDrillAnswer, appMe, appProgress, appPicture, appQueue, appUser, ownWord } from "./api";
+import { QUEUE_MODES, appAnswer, appAudio, appBoss, appBuyUpgrade, appCombat, appFriendProgress, appGrammar, appGrammarAnswer, appGrammarAsk, appGrammarTopic, appSetDecide, appSetItems, appSetSetTarget, appSetTarget, appSets, setItemForAudio, appDrillAnswer, appMe, appProgress, appPicture, appQueue, appUser, ownWord } from "./api";
 import { appCheck, appSaveMistakes } from "./exercises";
 import { AppDialogues } from "./dialogue";
 import { AppBossAttack } from "./boss-attack";
@@ -149,7 +149,23 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
     const accent = body.accent === "uk" || body.accent === "us" ? body.accent : "mix";
     return c.json({ ok: true, status: await sendLesson(deps, ctx.api, c.get("user"), accent) });
   });
-  app.get("/api/progress", async (c) => c.json({ ok: true, ...(await appProgress(deps, c.get("user"))) }));
+  app.get("/api/progress", async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({ ok: true, ...(await appProgress(deps, c.get("user"))) });
+  });
+  app.get("/api/progress/friends/:id", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const id = Number(c.req.param("id"));
+    const report = Number.isSafeInteger(id) && id > 0 ? await appFriendProgress(deps, c.get("user"), id) : undefined;
+    if (!report) return c.json({ ok: false, error: "Сводка недоступна." }, 404);
+    return c.json({ ok: true, ...report });
+  });
+  app.post("/api/progress/share", async (c) => {
+    const { shareProgress } = await readBody(c);
+    if (typeof shareProgress !== "boolean") return c.json({ ok: false, error: "Укажи, кому видна сводка." }, 400);
+    const user = await updateUser(deps.db, c.get("user").id, { shareProgress });
+    return c.json({ ok: true, shareProgress: user.shareProgress });
+  });
   // 📘 Грамматика: список тем, тема целиком и проверка ответа. Проверка без модели — сравнение строк.
   app.get("/api/grammar", async (c) => c.json({ ok: true, ...(await appGrammar(deps, c.get("user"))) }));
   app.get("/api/grammar/:id", async (c) => {
