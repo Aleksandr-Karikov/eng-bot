@@ -7,6 +7,7 @@ import { recordDrillAnswer, recordMistakes } from "../src/services/mistakes";
 import { progressReport } from "../src/services/progress";
 import { answerCard } from "../src/services/review";
 import { createRoom, ensurePersonalRoom, joinRoom } from "../src/services/rooms";
+import { recordStudyActivity } from "../src/services/study-activities";
 import { recordTranslationAttempt } from "../src/services/translate";
 import { updateUser } from "../src/services/users";
 import { saveWord } from "../src/services/words";
@@ -63,13 +64,28 @@ describe("📊 progress", () => {
     await recordTranslationAttempt(h.db, user.id, true, at(midnight - 1));
     await recordTranslationAttempt(h.db, user.id, false, at(midnight));
     await recordTranslationAttempt(h.db, user.id, true, at(-7 * DAY));
-    const { week } = await progressReport(h.db, user, room, at(midnight));
+    await recordStudyActivity(h.db, user, at(-14 * DAY), "translate", "legacy translation", 0);
+    await recordStudyActivity(h.db, user, at(-28 * DAY), "translate", "outside window", 0);
+    await recordStudyActivity(h.db, user, T0, "translate", "current translation", 0);
+    await recordStudyActivity(h.db, user, T0, "explain", "bank", 2);
+    await recordStudyActivity(h.db, user, T0, "explain", "bank", 2);
+    await recordStudyActivity(h.db, user, T0, "grammar", "7", 2);
+    await recordStudyActivity(h.db, user, T0, "daily", "cards", 10);
+    const { week, activity, practice } = await progressReport(h.db, user, room, at(midnight));
     expect(week).toHaveLength(7);
     expect(week[0]).toEqual({ date: "2026-10-10", reviews: 0, started: 0, attempts: 0, correct: 0 });
     expect(week.slice(-2)).toEqual([
       { date: "2026-10-15", reviews: 3, started: 1, attempts: 1, correct: 1 },
       { date: "2026-10-16", reviews: 2, started: 0, attempts: 1, correct: 0 },
     ]);
+    expect(activity).toHaveLength(28);
+    expect(activity[0]).toEqual({ date: "2026-09-19", reviews: 0, started: 0, attempts: 0, correct: 0, credited: 0 });
+    expect(activity.find(({ date }) => date === "2026-10-01"))
+      .toMatchObject({ reviews: 1, started: 1, attempts: 0, correct: 0, credited: 1 });
+    expect(activity.at(-2)).toMatchObject({ attempts: 1, correct: 1, credited: 1 });
+    expect(activity.reduce((sum, day) => sum + day.credited, 0)).toBe(2);
+    expect(practice.at(-2)).toEqual({ date: "2026-10-15", explained: 1, grammar: 1 });
+    expect(practice.at(-1)).toEqual({ date: "2026-10-16", explained: 0, grammar: 0 });
   });
 
   it("serves only opted-in shared-room friends and removes access when sharing is turned off", async () => {
@@ -87,6 +103,8 @@ describe("📊 progress", () => {
       // Даже ошибочная запись в списке участников личного словаря не даёт права на сводку.
       await joinRoom(h.db, { roomId: personal.id, userId: outsider.id, now: T0, makeCurrent: false });
       await recordTranslationAttempt(h.db, friend.id, true, T0);
+      await recordStudyActivity(h.db, friend, T0, "translate", "some sentence", 0);
+      await recordStudyActivity(h.db, friend, T0, "explain", "some word", 2);
       const botToken = "123:test-token";
       const app = createApp({ deps: h.deps, botToken });
       const headers = (telegramId: number) => ({
@@ -107,8 +125,11 @@ describe("📊 progress", () => {
       const visible = await detail(friend.id);
       expect(visible.headers.get("cache-control")).toBe("no-store");
       const report = await visible.json();
-      expect(Object.keys(report).sort()).toEqual(["calendar", "id", "name", "ok", "week"]);
+      expect(Object.keys(report).sort()).toEqual(["activity", "calendar", "id", "name", "ok", "week"]);
       expect(report.week.at(-1)).toMatchObject({ attempts: 1, correct: 1 });
+      expect(report.activity.at(-1)).toEqual({
+        date: "2026-10-15", reviews: 0, started: 0, attempts: 1, correct: 1, credited: 1,
+      });
       expect((await share(false)).status).toBe(200);
       expect((await detail(friend.id)).status).toBe(404);
       expect(await own()).toMatchObject({ friends: [] });

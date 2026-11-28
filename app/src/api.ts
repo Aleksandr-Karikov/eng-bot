@@ -374,7 +374,7 @@ export const saveMistakes = (id: number, save: boolean) => post("/api/mistakes",
 
 type ProgressFriend = { id: number; name: string };
 export type Progress = ProgressReport & { shareProgress: boolean; friends: ProgressFriend[] };
-export type FriendProgress = Pick<ProgressDashboard, "week" | "calendar"> & ProgressFriend;
+export type FriendProgress = Pick<ProgressDashboard, "activity" | "calendar"> & ProgressFriend;
 
 export const getProgress = (signal: AbortSignal) => call<Progress>("/api/progress", { signal });
 export const getFriendProgress = (id: number, signal: AbortSignal) => call<FriendProgress>(`/api/progress/friends/${id}`, { signal });

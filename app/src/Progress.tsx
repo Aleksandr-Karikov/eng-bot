@@ -1,4 +1,4 @@
-import { Button, Cell, List, Placeholder, Progress as Bar, Section, Select, Spinner, Switch, Text, Title } from "@telegram-apps/telegram-ui";
+import { Button, Cell, Chip, List, Placeholder, Progress as Bar, Section, Select, Spinner, Switch, Text, Title } from "@telegram-apps/telegram-ui";
 import { useEffect, useState } from "react";
 import { getFriendProgress, getProgress, setProgressSharing, type FriendProgress, type Progress } from "./api";
 import { useBackButton } from "./telegram";
@@ -53,7 +53,7 @@ export function ProgressScreen({ onExit }: { onExit: () => void }) {
       )}
       {friendId ? <FriendDashboard key={friendId} id={friendId} /> : (
         <>
-          <WeekCharts days={data.week} />
+          <ActivityCharts days={data.activity} practice={data.practice} />
           <PersonalOverview data={data} />
         </>
       )}
@@ -93,7 +93,7 @@ function FriendDashboard({ id }: { id: number }) {
   if (!data) return <ProgressLoading />;
   return (
     <>
-      <WeekCharts days={data.week} />
+      <ActivityCharts days={data.activity} />
       <Section header="Занятия за 12 недель"><Calendar days={data.calendar} /></Section>
     </>
   );
@@ -190,67 +190,114 @@ function ProgressSharing({ visible, shared, onShare, hasFriends }: {
   );
 }
 
-function WeekCharts({ days }: { days: Progress["week"] }) {
+function ActivityCharts({ days, practice }: { days: Progress["activity"]; practice?: Progress["practice"] }) {
+  const [period, setPeriod] = useState<7 | 28>(7);
+  const visibleDays = days.slice(-period);
+  const step = period === 7 ? 1 : 7;
   return (
     <>
-      <Section header="Слова за 7 дней">
-        <WeekChart
-          days={days.map(({ date, reviews, started }) => ({ date, total: reviews, part: started }))}
-          totalLabel="Ответов"
-          labels={["Начато слов", "Другие ответы"]}
-          empty="Ответы на карточки появятся здесь после занятия."
+      <Section>
+        <div className="progress-period">
+          <div className="chips" role="group" aria-label="Период прогресса">
+            <Chip Component="button" type="button" className="word-filter" mode={period === 7 ? "mono" : "outline"} aria-pressed={period === 7} onClick={() => setPeriod(7)}>7 дней</Chip>
+            <Chip Component="button" type="button" className="word-filter" mode={period === 28 ? "mono" : "outline"} aria-pressed={period === 28} onClick={() => setPeriod(28)}>4 недели</Chip>
+          </div>
+          <Text className="hint">{dayLabel(visibleDays[0].date)} – {dayLabel(visibleDays[visibleDays.length - 1].date)}</Text>
+        </div>
+      </Section>
+      <Section header="Переводы" footer="В зачёт дня идут разные верно переведённые предложения в Mini App. Точность считается по проверенным попыткам в Mini App и боте.">
+        <ActivityChart
+          key={period}
+          days={visibleDays.map(({ date, attempts, correct, credited }) => ({ date, total: attempts, part: correct, credited }))}
+          step={step}
+          totalLabel="Проверено"
+          labels={["Верно", "С ошибками"]}
+          translation
         />
       </Section>
-      <Section header="Переводы за 7 дней">
-        <WeekChart
-          days={days.map(({ date, attempts, correct }) => ({ date, total: attempts, part: correct }))}
-          totalLabel="Попыток"
-          labels={["Верно", "С ошибками"]}
-          empty="Проверенных переводов пока нет. История собирается с обновления."
+      {practice && (
+        <Section
+          header="Объяснение слов и грамматика"
+          footer="За день каждое успешно объяснённое слово и каждое верно решённое упражнение учитываются один раз."
+        >
+          <ActivityChart
+            key={period}
+            days={practice.slice(-period).map(({ date, explained, grammar }) => ({ date, total: explained + grammar, part: explained }))}
+            step={step}
+            totalLabel="Выполнено"
+            labels={["Объяснено слов", "Грамматика"]}
+          />
+        </Section>
+      )}
+      <Section header="Карточки">
+        <ActivityChart
+          key={period}
+          days={visibleDays.map(({ date, reviews, started }) => ({ date, total: reviews, part: started }))}
+          step={step}
+          totalLabel="Ответы"
+          labels={["Начато слов", "Другие ответы"]}
         />
       </Section>
     </>
   );
 }
 
-type ChartDay = { date: string; total: number; part: number };
+type ChartDay = { date: string; total: number; part: number; credited?: number };
 
-function WeekChart({ days, labels, totalLabel, empty }: { days: ChartDay[]; labels: [string, string]; totalLabel: string; empty: string }) {
+function chartSum(days: ChartDay[]) {
+  return days.reduce((sum, day) => ({
+    total: sum.total + day.total, part: sum.part + day.part, credited: sum.credited + (day.credited ?? 0),
+  }), { total: 0, part: 0, credited: 0 });
+}
+
+function ActivityChart({ days, step, labels, totalLabel, translation }: {
+  days: ChartDay[]; step: number; labels: [string, string]; totalLabel: string; translation?: true;
+}) {
   const [pickedDate, setPickedDate] = useState<string>();
-  const max = Math.max(0, ...days.map((day) => day.total));
-  if (!max) return <Cell multiline>{empty}</Cell>;
-
-  const picked = days.find(({ date }) => date === pickedDate);
-  const summary = picked ?? days.reduce((sum, day) => ({
-    total: sum.total + day.total, part: sum.part + day.part,
-  }), { total: 0, part: 0 });
+  const buckets = Array.from({ length: days.length / step }, (_, i) => {
+    const entries = days.slice(i * step, (i + 1) * step);
+    const date = entries[0].date;
+    const label = step === 1 ? dayLabel(date) : `${dayLabel(date)} – ${dayLabel(entries[entries.length - 1].date)}`;
+    return { date, label, ...chartSum(entries) };
+  });
+  const max = Math.max(1, ...buckets.map(({ total, credited }) => Math.max(total, credited)));
+  const barHeight = (count: number) => count ? `${Math.max(5, count / max * 100)}%` : "0%";
+  const picked = buckets.find(({ date }) => date === pickedDate);
+  const summary = picked ?? chartSum(days);
+  const accuracy = summary.total ? `${Math.round(summary.part / summary.total * 100)}%` : "—";
 
   return (
-    <div className="week-chart">
+    <div className={`week-chart${translation ? " translation-chart" : ""}`}>
+      <div className="chart-summary" role="status">
+        <div className="chart-metrics">
+          <span className="chart-metric"><b>{summary.total}</b>{totalLabel}</span>
+          {translation && <span className="chart-metric"><b>{accuracy}</b>Точность</span>}
+          {picked && <span className="chart-selection hint">{picked.label}</span>}
+        </div>
+        <span className="chart-key">{labels[0]} <b>{summary.part}</b></span>
+        <span className="chart-key chart-key-rest">{labels[1]} <b>{summary.total - summary.part}</b></span>
+        {translation && <span className="chart-key chart-key-credit">В зачёт дня <b>{summary.credited}</b></span>}
+      </div>
       <div className="forecast week-chart-bars">
-        {days.map(({ date, total, part }) => (
+        {buckets.map(({ date, label, total, part, credited }) => (
           <button
             key={date}
             type="button"
             className="fc-day chart-day"
-            aria-label={`${dayLabel(date)}. ${labels[0]}: ${part}. ${labels[1]}: ${total - part}.`}
+            aria-label={`${label}. ${labels[0]}: ${part}. ${labels[1]}: ${total - part}.${translation ? ` В зачёт дня: ${credited}.` : ""}`}
             aria-pressed={date === pickedDate}
             onClick={() => setPickedDate(date === pickedDate ? undefined : date)}
           >
-            <span className="fc-value">{total}</span>
+            <span className="fc-value chart-value">{translation && credited ? `${total} / ${credited}` : total}</span>
             <span className="fc-track">
-              <span className="fc-bar chart-stack" style={{ height: `${total ? Math.max(6, total / max * 100) : 0}%` }}>
+              <span className="fc-bar chart-stack" style={{ height: barHeight(total) }}>
                 <span className="chart-part" style={{ height: `${total ? part / total * 100 : 0}%` }} />
               </span>
+              {translation && <span className="fc-bar chart-credit" style={{ height: barHeight(credited) }} />}
             </span>
             <span className="fc-label">{dayLabel(date)}</span>
           </button>
         ))}
-      </div>
-      <div className="chart-summary" role="status">
-        <span className="chart-total">{picked && `${dayLabel(picked.date)} · `}{totalLabel} <b>{summary.total}</b></span>
-        <span className="chart-key">{labels[0]} <b>{summary.part}</b></span>
-        <span className="chart-key chart-key-rest">{labels[1]} <b>{summary.total - summary.part}</b></span>
       </div>
     </div>
   );

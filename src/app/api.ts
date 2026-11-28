@@ -396,8 +396,8 @@ export async function appProgress(deps: Deps, user: User) {
 export async function appFriendProgress(deps: Deps, user: User, id: number) {
   const friend = (await progressFriends(deps.db, user.id)).find((friend) => friend.id === id);
   if (!friend) return undefined;
-  const { calendar, week } = await progressDashboard(deps.db, friend, deps.now());
-  return { id: friend.id, name: friend.name, calendar, week };
+  const { calendar, week, activity } = await progressDashboard(deps.db, friend, deps.now());
+  return { id: friend.id, name: friend.name, calendar, week, activity };
 }
 
 /**
