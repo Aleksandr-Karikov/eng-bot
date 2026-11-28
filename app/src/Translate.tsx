@@ -78,6 +78,7 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
   const start = (direction: TranslationDirection) => void run(() => startAppTranslation(direction, exercise?.id));
   const lang = exercise?.direction === "en-ru" ? "ru" : "en";
   const result = exercise?.result;
+  const practice = result?.mistakePractice;
   return (
     <div className="screen preview word-guess">
       <Title Component="h1" level="2" weight="2">Перевод предложений</Title>
@@ -109,6 +110,17 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
                 {result.recall && (
                   <Text><b>{RECALL_RESULT[result.recall.outcome]}</b> <span lang="en">«{result.recall.term}»</span></Text>
                 )}
+                {practice && (
+                  <div className="word-guess-turn">
+                    <Text weight="2">Повтор личной ошибки</Text>
+                    <Text lang={lang}><del>{practice.wrong}</del> → <b>{practice.right}</b></Text>
+                    <Text className="hint">{practice.streak >= practice.target
+                      ? "Ошибка отработана."
+                      : practice.correct === true ? `Верных повторов подряд: ${practice.streak} из ${practice.target}.`
+                        : "Вернёмся к этой ошибке в другом предложении."}</Text>
+                  </div>
+                )}
+                {Boolean(result.rememberedMistakes) && <Text className="hint">Сохранил исправления для следующих переводов.</Text>}
               </section>
               <div className="actions">
                 {saved && <Text className="hint" role="status">«{saved}» добавлено в личный словарь.</Text>}

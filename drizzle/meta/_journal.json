@@ -512,6 +512,13 @@
       "when": 1795900990264,
       "tag": "0072_flippant_vampiro",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "6",
+      "when": 1795901876735,
+      "tag": "0073_chunky_blindfold",
+      "breakpoints": true
     }
   ]
 }

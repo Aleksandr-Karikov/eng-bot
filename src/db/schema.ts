@@ -283,6 +283,24 @@ export const phraseRecalls = sqliteTable("phrase_recalls", {
   shownAt: integer("shown_at", { mode: "timestamp_ms" }).notNull(),
 }, (t) => [uniqueIndex("phrase_recalls_user_day_idx").on(t.userId, t.day)]);
 
+export const translationMistakes = sqliteTable("translation_mistakes", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  direction: text("direction", { enum: ["ru-en", "en-ru"] }).notNull(),
+  key: text("key").notNull(),
+  wrong: text("wrong").notNull(),
+  right: text("right").notNull(),
+  category: text("category").notNull(),
+  source: text("source").notNull(),
+  prompts: text("prompts", { mode: "json" }).$type<string[]>().notNull().default([]),
+  streak: integer("streak").notNull().default(0),
+  dueAt: integer("due_at", { mode: "timestamp_ms" }).notNull(),
+  exerciseId: text("exercise_id"),
+}, (t) => [
+  uniqueIndex("translation_mistakes_user_pair_idx").on(t.userId, t.direction, t.key),
+  index("translation_mistakes_user_due_idx").on(t.userId, t.direction, t.dueAt),
+]);
+
 /** Предложения с пропуском для ступени «вставь по смыслу»; общие для всех участников комнаты. */
 export const clozeSentences = sqliteTable("cloze_sentences", {
   id: integer("id").primaryKey({ autoIncrement: true }),

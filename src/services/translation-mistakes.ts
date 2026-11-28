@@ -1,0 +1,66 @@
+import { and, asc, eq, lt, lte } from "drizzle-orm";
+import type { Db } from "../db/client";
+import { translationMistakes } from "../db/schema";
+import type { TranslationDirection, TranslationReview } from "../llm/tutor";
+import { normalizeTerm } from "./words";
+
+const DAY = 24 * 60 * 60_000;
+const FIRST_REPEAT = 10 * 60_000;
+export const TRANSLATION_MISTAKE_STREAK = 3;
+
+export type TranslationMistake = typeof translationMistakes.$inferSelect;
+const normalized = (text: string) => normalizeTerm(text).replace(/[‘’]/g, "'");
+
+export async function rememberTranslationMistakes(db: Db, userId: number, direction: TranslationDirection,
+  source: string, answer: string, review: TranslationReview, now: Date): Promise<number> {
+  if (review.correct) return 0;
+  const original = normalized(answer);
+  const dueAt = new Date(now.getTime() + FIRST_REPEAT);
+  const unique = new Map<string, typeof translationMistakes.$inferInsert>();
+  for (const fix of review.fixes) {
+    const wrong = fix.wrong.trim();
+    const right = fix.right.trim();
+    if (fix.slip || !wrong || !right || wrong.length > 240 || right.length > 240) continue;
+    if (!original.includes(normalized(wrong)) || normalized(wrong) === normalized(right)) continue;
+    const key = JSON.stringify([normalized(wrong), normalized(right)]);
+    unique.set(key, { userId, direction, key, wrong, right, category: fix.category?.trim() || "другое", source, dueAt });
+  }
+  for (const row of unique.values()) {
+    await db.insert(translationMistakes).values(row).onConflictDoUpdate({
+      target: [translationMistakes.userId, translationMistakes.direction, translationMistakes.key],
+      set: { dueAt, streak: 0, exerciseId: null },
+    });
+  }
+  return unique.size;
+}
+
+export async function dueTranslationMistake(db: Db, userId: number, direction: TranslationDirection, now: Date) {
+  const [mistake] = await db.select().from(translationMistakes).where(and(
+    eq(translationMistakes.userId, userId), eq(translationMistakes.direction, direction),
+    lt(translationMistakes.streak, TRANSLATION_MISTAKE_STREAK), lte(translationMistakes.dueAt, now),
+  )).orderBy(asc(translationMistakes.dueAt), asc(translationMistakes.id)).limit(1);
+  return mistake;
+}
+
+export async function showTranslationMistake(db: Db, mistake: TranslationMistake, exerciseId: string, prompt: string, now: Date) {
+  const [saved] = await db.update(translationMistakes).set({
+    exerciseId,
+    prompts: [...mistake.prompts, prompt].slice(-6),
+    dueAt: new Date(now.getTime() + DAY),
+  }).where(and(
+    eq(translationMistakes.id, mistake.id), eq(translationMistakes.userId, mistake.userId),
+    eq(translationMistakes.dueAt, mistake.dueAt), eq(translationMistakes.streak, mistake.streak),
+  )).returning({ id: translationMistakes.id });
+  return Boolean(saved);
+}
+
+export async function finishTranslationMistake(db: Db, mistake: TranslationMistake, exerciseId: string, correct: boolean | null, now: Date) {
+  const streak = correct === null ? mistake.streak : correct ? mistake.streak + 1 : 0;
+  const delay = correct === false ? FIRST_REPEAT : correct && streak > 1 ? 3 * DAY : DAY;
+  const [saved] = await db.update(translationMistakes).set({ streak, exerciseId: null, dueAt: new Date(now.getTime() + delay) })
+    .where(and(
+      eq(translationMistakes.id, mistake.id), eq(translationMistakes.userId, mistake.userId),
+      eq(translationMistakes.exerciseId, exerciseId),
+    )).returning({ streak: translationMistakes.streak });
+  if (saved) return { wrong: mistake.wrong, right: mistake.right, correct, streak: saved.streak, target: TRANSLATION_MISTAKE_STREAK };
+}

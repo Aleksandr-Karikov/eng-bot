@@ -7,6 +7,7 @@ import { checkAndCount } from "../services/limits";
 import { finishPhraseRecall, nextPhraseRecall, reservePhraseRecall, type RecallOutcome } from "../services/phrase-recall";
 import { recordStudyActivity } from "../services/study-activities";
 import { recordTranslationAttempt, translationMaterial } from "../services/translate";
+import { dueTranslationMistake, finishTranslationMistake, rememberTranslationMistakes, showTranslationMistake, type TranslationMistake } from "../services/translation-mistakes";
 import { normalizeTerm } from "../services/words";
 
 const TTL = 30 * 60_000;
@@ -17,6 +18,8 @@ export type AppTranslationResult = {
   reference: string;
   review?: TranslationReview;
   recall?: { term: string; outcome: RecallOutcome };
+  mistakePractice?: NonNullable<Awaited<ReturnType<typeof finishTranslationMistake>>>;
+  rememberedMistakes?: number;
 };
 export type AppTranslation = {
   id: string;
@@ -24,7 +27,10 @@ export type AppTranslation = {
   source: string;
   result?: AppTranslationResult;
 };
-type Exercise = { id: string; direction: TranslationDirection; task: TranslationTask; recallTerm?: string; result?: AppTranslationResult };
+type Exercise = {
+  id: string; direction: TranslationDirection; task: TranslationTask;
+  recallTerm?: string; mistake?: TranslationMistake; result?: AppTranslationResult;
+};
 type Session = { recent: string[]; exercise?: Exercise; busy: boolean; timeout?: ReturnType<typeof setTimeout> };
 type Reply = { status: 200; body: { ok: true; exercise: AppTranslation | null } }
   | { status: 400 | 409 | 410 | 429 | 503; body: { ok: false; error: string } };
@@ -37,6 +43,7 @@ function show(exercise: Exercise | undefined): Reply {
 }
 const fail = (status: Exclude<Reply["status"], 200>, error: string): Reply => ({ status, body: { ok: false, error } });
 const sentenceKey = (sentence: string) => normalizeTerm(sentence).replace(/[\p{P}\p{S}]/gu, "").trim();
+const sourceOf = (task: TranslationTask, direction: TranslationDirection) => direction === "en-ru" ? task.en : task.ru;
 
 export class AppTranslate {
   private readonly sessions = new Map<number, Session>();
@@ -62,9 +69,11 @@ export class AppTranslate {
       const { db, now, random, tutor } = this.deps;
       const startedAt = now();
       const recall = direction === "ru-en" ? await nextPhraseRecall(db, user, startedAt) : undefined;
+      const mistake = !recall && !session.exercise?.mistake ? await dueTranslationMistake(db, user.id, direction, startedAt) : undefined;
       const id = randomUUID();
       let task: TranslationTask | undefined;
       let recallTerm: string | undefined;
+      let practiced: TranslationMistake | undefined;
       if (recall) {
         const { term, translation, context } = recall.word;
         const avoid = [...new Set([...session.recent, ...recall.previousPrompts, context].filter(Boolean))];
@@ -74,17 +83,28 @@ export class AppTranslate {
           && await reservePhraseRecall(db, user, { id, wordId: recall.word.id, kind: recall.kind, shownAt: now(), prompt: focused.ru })) {
           recallTerm = term;
           task = { ...focused, word: term };
-        } else {
-          const denied = await this.quota(user);
-          if (denied) return denied;
+        }
+      } else if (mistake) {
+        const { wrong, right, category } = mistake;
+        const avoid = [...new Set([mistake.source, ...mistake.prompts, ...session.recent])];
+        const focused = await tutor.translationTask({ topics: [], words: [], avoid, mistake: { wrong, right, category, direction } });
+        const source = sourceOf(focused, direction);
+        if (!avoid.some((prior) => sentenceKey(prior) === sentenceKey(source))
+          && await showTranslationMistake(db, mistake, id, source, now())) {
+          task = { ...focused, word: "", topic: "" };
+          practiced = mistake;
         }
       }
       if (!task) {
+        if (recall || mistake) {
+          const denied = await this.quota(user);
+          if (denied) return denied;
+        }
         const { topics, words, avoid } = await translationMaterial(db, user.id, startedAt, random, session.recent);
         task = await tutor.translationTask({ topics, words, avoid });
       }
-      session.exercise = { id, direction, task, recallTerm };
-      session.recent = [...session.recent, task.ru].slice(-8);
+      session.exercise = { id, direction, task, recallTerm, mistake: practiced };
+      session.recent = [...session.recent, task.ru, ...(direction === "en-ru" ? [task.en] : [])].slice(-8);
       return show(session.exercise);
     } catch {
       console.error("App translation task failed");
@@ -112,15 +132,20 @@ export class AppTranslate {
     this.keep(user.id, session);
     try {
       const { db, now, tutor } = this.deps;
-      const { task, direction, recallTerm } = exercise;
+      const { task, direction, recallTerm, mistake } = exercise;
       if (skip) {
         if (recallTerm) await finishPhraseRecall(db, user.id, exercise.id, "shown");
-        exercise.result = { answer: "", reference, ...(recallTerm ? { recall: { term: recallTerm, outcome: "shown" } } : {}) };
+        const mistakePractice = mistake && await finishTranslationMistake(db, mistake, exercise.id, null, now());
+        exercise.result = {
+          answer: "", reference, ...(recallTerm ? { recall: { term: recallTerm, outcome: "shown" } } : {}),
+          ...(mistakePractice ? { mistakePractice } : {}),
+        };
         return show(exercise);
       }
       const denied = await this.quota(user);
       if (denied) return denied;
-      const review = await tutor.reviewTranslation({ task, direction, answer });
+      const focus = mistake && { wrong: mistake.wrong, right: mistake.right, category: mistake.category };
+      const review = await tutor.reviewTranslation({ task, direction, answer, ...(focus ? { mistake: focus } : {}) });
       const checkedAt = now();
       if (review.correct) {
         await recordStudyActivity(db, user, checkedAt, "translate", sentenceKey(task.ru), 0);
@@ -133,7 +158,12 @@ export class AppTranslate {
         await finishPhraseRecall(db, user.id, exercise.id, outcome);
         recallResult = { term: recallTerm, outcome };
       }
-      exercise.result = { answer, reference, review, ...(recallResult ? { recall: recallResult } : {}) };
+      const mistakePractice = mistake && await finishTranslationMistake(db, mistake, exercise.id, review.mistakeCorrect ?? null, checkedAt);
+      const rememberedMistakes = await rememberTranslationMistakes(db, user.id, direction, sourceOf(task, direction), answer, review, checkedAt);
+      exercise.result = {
+        answer, reference, review, ...(recallResult ? { recall: recallResult } : {}),
+        ...(mistakePractice ? { mistakePractice } : {}), ...(rememberedMistakes ? { rememberedMistakes } : {}),
+      };
       return show(exercise);
     } catch {
       console.error("App translation answer failed");

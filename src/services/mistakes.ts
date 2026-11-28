@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, isNotNull, isNull } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { drillAnswers, mistakes, type Mistake } from "../db/schema";
+import { drillAnswers, mistakes, translationMistakes, type Mistake } from "../db/schema";
 
 /** Столько верных ответов подряд по теме — и она отработана: её ошибки больше не предлагаются. */
 export const RESOLVE_STREAK = 3;
@@ -38,6 +38,7 @@ export async function recentMistakes(db: Db, userId: number, now: Date): Promise
 export async function clearMistakes(db: Db, userId: number): Promise<void> {
   await db.delete(mistakes).where(eq(mistakes.userId, userId));
   await db.delete(drillAnswers).where(eq(drillAnswers.userId, userId));
+  await db.delete(translationMistakes).where(eq(translationMistakes.userId, userId));
 }
 
 /** Темы, отработанные за RECENT_DAYS: тема → сколько ошибок в ней закрыто. */
