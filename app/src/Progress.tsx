@@ -100,9 +100,19 @@ function FriendDashboard({ id }: { id: number }) {
 }
 
 function PersonalOverview({ data }: { data: Progress }) {
-  const { stats } = data;
+  const { stats, phraseRecall } = data;
   return (
     <>
+      {phraseRecall && (phraseRecall.extra.saved > 0 || phraseRecall.regular.saved > 0) && (
+        <Section header="Память на сохранённые фразы" footer="Первая проверка проходит не раньше чем через неделю после сохранения, в новом предложении.">
+          <Cell multiline subtitle={`Сохранено фраз: ${phraseRecall.extra.saved}`}>
+            Назначен ранний повтор · вспомнено {phraseRecall.extra.recalled} из {phraseRecall.extra.checked}
+          </Cell>
+          <Cell multiline subtitle={`Сохранено фраз: ${phraseRecall.regular.saved}`}>
+            Обычный режим · вспомнено {phraseRecall.regular.recalled} из {phraseRecall.regular.checked}
+          </Cell>
+        </Section>
+      )}
       <div className="tiles">
         <Tile icon="🔥" value={stats.streak} label={plural(stats.streak, "день подряд", "дня подряд", "дней подряд")} />
         <Tile icon="✅" value={stats.learned} label="выучено" />

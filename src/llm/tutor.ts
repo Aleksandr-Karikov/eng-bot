@@ -62,6 +62,8 @@ export interface TranslationInput {
   words: Array<{ term: string; translation: string }>;
   /** Недавние предложения — не повторять. */
   avoid: string[];
+  /** Выражение из личного словаря для проверки самостоятельного воспроизведения. */
+  recall?: { term: string; translation: string };
 }
 
 export interface TranslationReview extends CheckResult {
@@ -488,6 +490,7 @@ export function buildTranslationTaskPrompt(input: TranslationInput, lang: Langua
     topics.length ? "Выбери одну тему (чаще — из первых) и построй предложение так, чтобы при переводе нужно было применить именно это правило." : "",
     input.words.length ? `Слова, которые он сейчас учит: ${input.words.map((w) => `${w.term} (${w.translation})`).join(", ")}.` : "",
     input.words.length ? "Если естественно получается — построй предложение так, чтобы в переводе напрашивалось одно из этих слов (в русском — его перевод). Не натягивай." : "",
+    input.recall ? `Для проверки памяти придумай новую ситуацию. В en естественно употреби выражение ${JSON.stringify(input.recall)}, по возможности в исходной форме. В ru передай его смысл по-русски, не называя выражение по-английски. В word верни исходное выражение.` : "",
     input.avoid.length ? `Не повторяй эти предложения и не делай похожие:\n${input.avoid.map((a) => `- ${a}`).join("\n")}` : "",
     "en — естественный перевод, как сказал бы носитель; topic — выбранная тема из списка слово в слово или пустая строка; word — слово из списка, которое должно прозвучать, слово в слово, или пустая строка.",
     'Верни JSON: {"ru": "...", "en": "...", "topic": "...", "word": "..."}',

@@ -11,6 +11,12 @@ const DIRECTIONS = [
   { id: "ru-en", label: "На английский", description: "Русский → английский" },
   { id: "en-ru", label: "На русский", description: "Английский → русский" },
 ] as const;
+const RECALL_RESULT = {
+  recalled: "Ты вспомнил сохранённую фразу",
+  alternative: "Перевод верный. Здесь также подходит",
+  missed: "В этой ситуации пригодится",
+  shown: "Выражение из твоего словаря",
+};
 
 type VocabularyDraft = { text: string; context: string };
 
@@ -100,6 +106,9 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
                 <LanguageFixes fixes={result.review?.fixes ?? []} lang={lang} />
                 <Text><b>Один из вариантов</b> <span lang={lang} data-vocabulary-source={lang === "en" ? "" : undefined}>{result.reference}</span></Text>
                 {result.review?.natural && <Text lang={lang} data-vocabulary-source={lang === "en" ? "" : undefined}>{result.review.natural}</Text>}
+                {result.recall && (
+                  <Text><b>{RECALL_RESULT[result.recall.outcome]}</b> <span lang="en">«{result.recall.term}»</span></Text>
+                )}
               </section>
               <div className="actions">
                 {saved && <Text className="hint" role="status">«{saved}» добавлено в личный словарь.</Text>}

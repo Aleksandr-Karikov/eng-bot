@@ -505,6 +505,13 @@
       "when": 1795896985266,
       "tag": "0071_boring_diamondback",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "6",
+      "when": 1795900990264,
+      "tag": "0072_flippant_vampiro",
+      "breakpoints": true
     }
   ]
 }

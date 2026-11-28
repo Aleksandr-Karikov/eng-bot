@@ -556,7 +556,8 @@ export interface WordDraft {
 
 export const prepareWord = (text: string, personal?: boolean, context?: string) =>
   post<{ draft: WordDraft }>("/api/words/prepare", { text, personal, context }).then((r) => r.draft);
-export const addWord = (draft: WordDraft, personal?: boolean) => post<{ id: number }>("/api/words", { ...draft, personal });
+export const addWord = (draft: WordDraft, personal?: boolean, context?: string) =>
+  post<{ id: number }>("/api/words", { ...draft, personal, context });
 
 /** Аудиоурок придёт в чат с ботом: started — собирается, busy — уже собирается, empty — слушать пока нечего. */
 export type LessonAccent = "uk" | "us" | "mix";

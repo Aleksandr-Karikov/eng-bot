@@ -306,6 +306,7 @@ export async function appAddWord(deps: Deps, user: User, body: Record<string, un
   const result = await saveWord(deps.db, {
     roomId,
     addedBy: user.id,
+    recallGroup: personal ? (deps.random() < 0.5 ? "extra" : "regular") : undefined,
     draft: {
       term,
       translation,
@@ -316,6 +317,7 @@ export async function appAddWord(deps: Deps, user: User, body: Record<string, un
       mnemonic: text(body.mnemonic, 1000),
       usefulness,
       usefulnessNote: text(body.usefulnessNote, 300),
+      context: personal ? text(body.context, 500) : undefined,
     },
     now,
   });

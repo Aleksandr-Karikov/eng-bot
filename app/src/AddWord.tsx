@@ -53,7 +53,7 @@ export function AddWord({ onExit, initialText = "", context, personal = false, o
     setBusy(true);
     setError(undefined);
     try {
-      await addWord(draft, personal);
+      await addWord(draft, personal, context);
       haptic.done(true);
       if (onAdded) return onAdded(draft.term);
       setAdded((a) => [draft.term, ...a]);
@@ -67,7 +67,7 @@ export function AddWord({ onExit, initialText = "", context, personal = false, o
     } finally {
       setBusy(false);
     }
-  }, [busy, draft, onAdded, personal]);
+  }, [busy, draft, onAdded, personal, context]);
 
   const native = useBottomButtons(
     busy ? undefined : draft ? { text: "Добавить", onClick: () => void save() } : { text: "Подготовить карточку", onClick: () => void prepare() },

@@ -196,6 +196,7 @@ export const words = sqliteTable(
     collocations: text("collocations").notNull().default(""),
     /** Предложение, где слово встретилось (из текста, скриншота или сообщения, на которое ответили /add). "" — нет. */
     context: text("context").notNull().default(""),
+    recallGroup: text("recall_group", { enum: ["extra", "regular"] }),
     /** JSON Array<{ text, title }>: ещё реплики, где слово встретилось (из расширения, «📍 Ещё пример»), новые первыми. */
     moreContexts: text("more_contexts").notNull().default("[]"),
     /** JSON-разбор «трудного» слова (LeechHelp): почему путается, отличия от похожих, примеры. "" — ещё нет. */
@@ -270,6 +271,17 @@ export const translationAttempts = sqliteTable("translation_attempts", {
   correct: integer("correct", { mode: "boolean" }).notNull(),
   reviewedAt: integer("reviewed_at", { mode: "timestamp_ms" }).notNull(),
 }, (t) => [index("translation_attempts_user_time_idx").on(t.userId, t.reviewedAt)]);
+
+export const phraseRecalls = sqliteTable("phrase_recalls", {
+  id: text("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  wordId: integer("word_id").notNull().references(() => words.id, { onDelete: "cascade" }),
+  day: text("day").notNull(),
+  kind: text("kind", { enum: ["practice", "check", "retry"] }).notNull(),
+  prompt: text("prompt").notNull(),
+  outcome: text("outcome", { enum: ["recalled", "alternative", "missed", "shown"] }),
+  shownAt: integer("shown_at", { mode: "timestamp_ms" }).notNull(),
+}, (t) => [uniqueIndex("phrase_recalls_user_day_idx").on(t.userId, t.day)]);
 
 /** Предложения с пропуском для ступени «вставь по смыслу»; общие для всех участников комнаты. */
 export const clozeSentences = sqliteTable("cloze_sentences", {

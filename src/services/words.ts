@@ -79,7 +79,7 @@ export async function getWord(db: Db, id: number): Promise<Word | undefined> {
 
 export async function saveWord(
   db: Db,
-  input: { roomId: number; addedBy: number; draft: WordDraft; now: Date },
+  input: { roomId: number; addedBy: number; draft: WordDraft; now: Date; recallGroup?: Word["recallGroup"] },
 ): Promise<{ status: "duplicate" } | { status: "no-room" } | { status: "too-long"; limit: number } | { status: "saved"; word: Word; members: User[] }> {
   // Черновик мог пережить удаление комнаты.
   if (!(await getRoom(db, input.roomId))) return { status: "no-room" };
@@ -112,6 +112,7 @@ export async function saveWord(
         transcriptionUs: input.draft.transcriptionUs ?? "",
         mnemonic: input.draft.mnemonic ?? "",
         context: (input.draft.context ?? "").trim().slice(0, MAX_CONTEXT),
+        recallGroup: input.recallGroup,
         usefulness: input.draft.usefulness ?? null,
         usefulnessNote: input.draft.usefulnessNote ?? "",
         createdAt: input.now,
