@@ -345,14 +345,19 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
 
   if (!visible) return null;
 
-  if (correcting) return <CorrectionForm word={correcting} onDone={(saved) => {
-    setCorrecting(undefined);
-    if (saved) {
-      setHistory([]);
-      setQueue([]);
-      void load();
-    }
-  }} />;
+  if (correcting) return (
+    <>
+      <div className="section-nav">{corner}</div>
+      <CorrectionForm word={correcting} onDone={(saved) => {
+        setCorrecting(undefined);
+        if (saved) {
+          setHistory([]);
+          setQueue([]);
+          void load();
+        }
+      }} />
+    </>
+  );
 
   if (error || (loading && !card) || !card) {
     return (

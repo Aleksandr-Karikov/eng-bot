@@ -6,6 +6,7 @@ import type { Api } from "grammy";
 import { Hono } from "hono";
 import { AppWordGuess } from "./word-guess";
 import { AppTranslate } from "./translate";
+import { assessEnglish, assessmentAudioScript, assessmentItems } from "./assessment";
 import { bossEnabled } from "../services/boss";
 import { claimDailyTask, dailyTasks } from "../services/study-activities";
 import { proxy } from "hono/proxy";
@@ -47,6 +48,7 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
   const wordGuess = new AppWordGuess(deps);
   const translate = new AppTranslate(deps);
   const bossAttack = new AppBossAttack(deps);
+  const assessmentAudio = new Map<string, Promise<Buffer>>();
   const app = new Hono<{ Variables: { user: User } }>();
 
   app.use("/api/*", async (c, next) => {
@@ -60,6 +62,28 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
   });
 
   app.get("/api/me", async (c) => c.json({ ok: true, ...(await appMe(deps, c.get("user"))) }));
+  app.get("/api/assessment", (c) => c.json(assessmentItems()));
+  app.get("/api/assessment/audio/:id", async (c) => {
+    const id = c.req.param("id");
+    const script = assessmentAudioScript(id);
+    if (!script) return c.json({ error: "Запись не найдена." }, 404);
+    let audio = assessmentAudio.get(id);
+    if (!audio) {
+      audio = deps.speech.synthesize(script, "uk", "m4a");
+      assessmentAudio.set(id, audio);
+    }
+    try {
+      return c.body(new Uint8Array(await audio), 200, { "content-type": "audio/mp4", "cache-control": "private, max-age=86400" });
+    } catch {
+      assessmentAudio.delete(id);
+      return c.json({ error: "Запись пока недоступна." }, 503);
+    }
+  });
+  app.post("/api/assessment", async (c) => {
+    const result = await assessEnglish(deps, c.get("user"), await readBody(c));
+    if (!result) return c.json({ error: "Не удалось прочитать ответы теста." }, 400);
+    return c.json(result);
+  });
   /**
    * Пояс с телефона. Telegram его не отдаёт, поэтому единственный честный источник — приложение:
    * оно присылает `Intl.DateTimeFormat().resolvedOptions().timeZone` при запуске.

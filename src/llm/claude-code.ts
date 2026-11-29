@@ -49,6 +49,10 @@ import {
   type WordGuessHistory,
   type WordGuessReview,
   type WordGuessReviewInput,
+  buildAssessmentPrompt,
+  parseAssessmentFeedback,
+  type AssessmentInput,
+  type AssessmentFeedback,
   buildExplainGrammarPrompt,
   type GrammarExplanationInput,
   buildSayPrompt,
@@ -328,6 +332,10 @@ export class ClaudeCodeEnricher implements WordEnricher, ExerciseTutor {
 
   async reviewWordGuess(input: WordGuessReviewInput): Promise<WordGuessReview> {
     return parseWordGuessReview(await this.ask(buildWordGuessReviewPrompt(input), Math.max(this.opts.timeoutMs, 30_000), this.checker));
+  }
+
+  async assessmentFeedback(input: AssessmentInput): Promise<AssessmentFeedback> {
+    return parseAssessmentFeedback(await this.ask(buildAssessmentPrompt(input), Math.max(this.opts.timeoutMs, 60_000), this.checker));
   }
 
   /** Разбор разговора — сильной моделью: нужно заметить и ошибки, и неестественные фразы. */

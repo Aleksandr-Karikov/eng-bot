@@ -938,12 +938,26 @@ body {
 .trophy.locked { opacity: 0.45; }
 
 /* Меню в углу вместо стопки кнопок: навигация нужна реже, чем место для карточки. */
+.app-shell { min-height: 100%; display: flex; flex-direction: column; }
+.app-shell > .screen, .app-shell > .center { min-height: 0; flex: 1; }
+.section-nav {
+  position: sticky;
+  top: 0;
+  z-index: 11;
+  display: flex;
+  justify-content: flex-end;
+  padding: max(6px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left));
+  background: var(--tg-theme-secondary-bg-color, #f1f1f4);
+}
+.section-nav + .screen { padding-top: 12px; }
+.section-nav + :is(.word-list, .progress-list) { padding-block-start: 8px; }
 .corner-menu { position: relative; display: flex; }
+.corner-menu > .corner-button[aria-expanded="true"] { position: relative; z-index: 22; }
 /* Подложка ловит тап мимо меню — иначе оно висит поверх карточки и мешает. */
 .corner-scrim { position: fixed; inset: 0; z-index: 20; }
 .corner-list {
   position: absolute;
-  top: 38px;
+  top: calc(100% + 4px);
   right: 0;
   z-index: 21;
   display: flex;
@@ -951,6 +965,7 @@ body {
   min-width: 194px;
   max-height: calc(100dvh - 64px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   border-radius: 14px;
   background: var(--tg-theme-bg-color, var(--tgui--bg_color, #fff));
@@ -972,7 +987,8 @@ body {
   text-align: left;
   cursor: pointer;
 }
-.corner-item:active { background: var(--tg-theme-secondary-bg-color, #f1f1f4); }
+.corner-item:active, .corner-item[aria-current="page"] { background: var(--tg-theme-secondary-bg-color, #f1f1f4); }
+.corner-item:focus-visible { outline: 2px solid var(--tg-theme-accent-text-color, #2481cc); outline-offset: -2px; }
 
 .trophy-detail { min-width: 0; }
 .trophy-detail summary { cursor: pointer; }

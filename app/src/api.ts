@@ -1,4 +1,5 @@
 import type { StudyLanguage } from "./language";
+import type { assessmentItems, AssessmentResult } from "../../src/app/assessment";
 import { retryServerDown } from "./retry";
 import { retrieveRawInitData } from "@telegram-apps/sdk-react";
 import type { CombatTarget, HUNTER_RELICS, MobId } from "../../src/combat-mobs";
@@ -141,6 +142,9 @@ const postRetry = <T>(path: string, body: object = {}) =>
   retryServerDown(() => post<T>(path, body));
 
 export const getMe = () => call<Me & { ok: true }>("/api/me");
+export const getAssessment = () => call<ReturnType<typeof assessmentItems>>("/api/assessment");
+export const submitAssessment = (answers: Array<number | null>, writing: string[]) =>
+  post<AssessmentResult>("/api/assessment", { answers, writing });
 
 /**
  * Сообщить боту пояс телефона. Telegram пояса не отдаёт, а от него зависят границы недели босса,
@@ -280,7 +284,7 @@ export const changeSetting = (change: SettingChange) => post<{ settings: Setting
 /** Картинка и озвучка тоже под подписью — <img>/<audio> так не умеют, поэтому через fetch и blob-ссылку. */
 export async function mediaUrl(path: string): Promise<string | undefined> {
   try {
-    const res = await fetch(`${path}&v=${mediaRevision}`, { headers: headers() });
+    const res = await fetch(`${path}${path.includes("?") ? "&" : "?"}v=${mediaRevision}`, { headers: headers() });
     return res.ok ? URL.createObjectURL(await res.blob()) : undefined;
   } catch {
     return undefined;

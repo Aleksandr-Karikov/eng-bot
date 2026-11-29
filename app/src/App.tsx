@@ -2,7 +2,7 @@ import { getMe, reportTimezone } from "./api";
 import { setStudyLanguage } from "./language";
 
 import { settingsButton } from "@telegram-apps/sdk-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { BossScreen } from "./Boss";
 import { Grammar } from "./Grammar";
 import { Learn } from "./Learn";
@@ -13,15 +13,16 @@ import { Words } from "./Words";
 import { WordGuessScreen } from "./WordGuess";
 import { TranslateScreen } from "./Translate";
 import { DailyTasksScreen } from "./DailyTasks";
-import { IconBook, IconChart, IconChat, IconClose, IconGrammar, IconMenu, IconSettings, IconShield, IconTasks, IconTranslate } from "./icons";
+import { Assessment } from "./Assessment";
+import { IconBook, IconBox, IconChart, IconChat, IconClose, IconEye, IconGrammar, IconMenu, IconSettings, IconShield, IconTasks, IconTranslate } from "./icons";
 import { haptic } from "./telegram";
 
-type Page = "learn" | "words" | "learning" | "settings" | "progress" | "sets" | "boss" | "grammar" | "word-guess" | "translate" | "daily-tasks";
+type Page = "learn" | "words" | "learning" | "settings" | "progress" | "sets" | "boss" | "grammar" | "word-guess" | "translate" | "daily-tasks" | "assessment";
 
 /** Страницу можно открыть сразу: …/app/?tab=words. */
 function startPage(): Page {
   const asked = new URLSearchParams(window.location.search).get("tab");
-  const pages: Page[] = ["words", "learning", "settings", "progress", "sets", "boss", "grammar", "word-guess", "translate", "daily-tasks"];
+  const pages: Page[] = ["words", "learning", "settings", "progress", "sets", "boss", "grammar", "word-guess", "translate", "daily-tasks", "assessment"];
   return pages.find((p) => p === asked) ?? "learn";
 }
 
@@ -47,6 +48,12 @@ export function App() {
     setStartSetId(setId);
     open("sets");
   }, [open]);
+  const openFromMenu = useCallback((next: Page) => {
+    if (next === page) return;
+    setBackToTasks(false);
+    if (next === "sets") setStartSetId(undefined);
+    open(next);
+  }, [open, page]);
   const back = useCallback(() => {
     setPage(backToTasks ? "daily-tasks" : "learn");
     setBackToTasks(false);
@@ -55,6 +62,9 @@ export function App() {
   const [, setLanguageLoaded] = useState(false);
   /** Режим босса включён. Пока не знаем — считаем выключенным: лишняя кнопка хуже, чем её отсутствие на секунду. */
   const [bossOn, setBossOn] = useState(false);
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [page]);
   useEffect(() => {
     // Пояс телефона — до запроса данных: от него зависят границы недели босса, и лучше, чтобы сервер
     // узнал его раньше, чем посчитает HP. Ошибку глотаем — это фон, а не действие человека.
@@ -73,15 +83,30 @@ export function App() {
     try {
       settingsButton.mount();
       settingsButton.show();
-      off = settingsButton.onClick(() => open("settings"));
+      off = settingsButton.onClick(() => openFromMenu("settings"));
     } catch {
       // нет в этой версии Telegram или открыто вне Telegram
     }
     return () => off?.();
-  }, [open]);
+  }, [openFromMenu]);
+
+  const menu = <CornerMenu key={page} current={page} onPick={openFromMenu} items={[
+    { page: "learn", icon: <IconEye size={16} />, label: "Карточки" },
+    { page: "words", icon: <IconBook size={16} />, label: "Слова" },
+    { page: "sets", icon: <IconBox size={16} />, label: "Наборы" },
+    { page: "translate", icon: <IconTranslate size={16} />, label: "Перевод" },
+    { page: "grammar", icon: <IconGrammar size={16} />, label: "Грамматика" },
+    { page: "word-guess", icon: <IconChat size={16} />, label: "Объясни слово" },
+    { page: "progress", icon: <IconChart size={16} />, label: "Прогресс" },
+    { page: "assessment", icon: <IconTasks size={16} />, label: "Диагностика английского" },
+    { page: "daily-tasks", icon: <IconTasks size={16} />, label: "Задания на день" },
+    ...(bossOn ? [{ page: "boss" as const, icon: <IconShield size={16} />, label: "Босс недели" }] : []),
+    { page: "settings", icon: <IconSettings size={16} />, label: "Настройки" },
+  ]} />;
 
   return (
-    <>
+    <div className="app-shell">
+      {page !== "learn" && <div className="section-nav">{menu}</div>}
       {(page === "learn" || keepResult) && <Learn
         visible={page === "learn"}
         onSets={openSets}
@@ -89,24 +114,7 @@ export function App() {
         onBoss={() => open("boss", undefined, true)}
         onLearning={() => open("learning", undefined, true)}
         onDaily={() => open("daily-tasks", undefined, true)}
-        corner={
-          // Переходы между экранами — в одно меню: четыре отдельных кнопки в углу отнимали место у карточки,
-          // а по отдельности они не действия, а навигация.
-          <CornerMenu
-            items={[
-              ...(bossOn ? [{ icon: <IconShield size={16} />, label: "Босс недели", onPick: () => open("boss") }] : []),
-              { icon: <IconTasks size={16} />, label: "Задания на день", onPick: () => open("daily-tasks") },
-              { icon: <IconChat size={16} />, label: "Объясни слово", onPick: () => open("word-guess") },
-              { icon: <IconTranslate size={16} />, label: "Перевод", onPick: () => open("translate") },
-              { icon: <IconChart size={16} />, label: "Прогресс", onPick: () => open("progress") },
-              // У «Грамматики» своя иконка: книга — это «Слова», и два одинаковых пункта меню
-              // различались только подписью.
-              { icon: <IconGrammar size={16} />, label: "Грамматика", onPick: () => open("grammar") },
-              { icon: <IconBook size={16} />, label: "Слова", onPick: () => open("words") },
-              { icon: <IconSettings size={16} />, label: "Настройки", onPick: () => open("settings") },
-            ]}
-          />
-        }
+        corner={page === "learn" ? menu : null}
       />}
       {(page === "words" || page === "learning") && <Words initialFilter={page === "learning" ? "learning" : "all"}
         onExit={back} onSets={() => openSets()} onSettings={() => open("settings", "learning")} />}
@@ -117,45 +125,43 @@ export function App() {
       {page === "grammar" && <Grammar onExit={back} />}
       {page === "word-guess" && <WordGuessScreen onExit={back} />}
       {page === "translate" && <TranslateScreen onExit={back} />}
+      <Assessment visible={page === "assessment"} onExit={back} />
       {page === "daily-tasks" && <DailyTasksScreen onExit={back} onOpen={(task) => {
         setBackToTasks(task !== "cards");
         open(task === "cards" ? "learn" : task === "explain" ? "word-guess" : task);
       }} />}
-    </>
+    </div>
   );
 }
 
-/**
- * ☰ Угол экрана: одно меню вместо стопки кнопок.
- *
- * Навигация в шапке competes с карточкой за место: до появления босса хватало двух иконок,
- * а с прогрессом и боссом их стало четыре, и название комнаты сжималось в «…». Действия с самой
- * карточкой (отменить, исправить, разобрать) остаются в шапке — они нужны в один тап, а выбор раздела нет.
- */
-function CornerMenu({ items }: { items: Array<{ icon: ReactNode; label: string; onPick: () => void }> }) {
+function CornerMenu({ items, current, onPick }: {
+  items: Array<{ page: Page; icon: ReactNode; label: string }>; current: Page; onPick: (page: Page) => void;
+}) {
   const [open, setOpen] = useState(false);
-  const pick = (item: { onPick: () => void }) => {
-    haptic.select();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = () => {
     setOpen(false);
-    item.onPick();
+    trigger.current?.focus();
   };
   return (
-    <div className="corner-menu">
-      <button className="corner-button" aria-label="Меню" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+    <div className="corner-menu" onKeyDown={(event) => { if (open && event.key === "Escape") close(); }}>
+      <button ref={trigger} type="button" className="corner-button" aria-label="Меню" aria-expanded={open}
+        aria-controls={open ? "section-menu" : undefined} onClick={() => setOpen((v) => !v)}>
         {open ? <IconClose size={18} /> : <IconMenu size={18} />}
       </button>
       {open && (
         <>
           {/* Тап мимо меню закрывает его — иначе оно висит над карточкой. */}
-          <div className="corner-scrim" onClick={() => setOpen(false)} />
-          <div className="corner-list">
+          <div className="corner-scrim" onClick={close} />
+          <nav id="section-menu" className="corner-list" aria-label="Разделы приложения">
             {items.map((item) => (
-              <button key={item.label} className="corner-item" onClick={() => pick(item)}>
+              <button key={item.page} type="button" className="corner-item" aria-current={item.page === current ? "page" : undefined}
+                onClick={() => { close(); onPick(item.page); }}>
                 <span className="corner-item-icon" aria-hidden="true">{item.icon}</span>
                 {item.label}
               </button>
             ))}
-          </div>
+          </nav>
         </>
       )}
     </div>

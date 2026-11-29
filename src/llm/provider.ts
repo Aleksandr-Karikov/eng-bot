@@ -20,6 +20,8 @@ import type {
   WordGuessHistory,
   WordGuessReview,
   WordGuessReviewInput,
+  AssessmentInput,
+  AssessmentFeedback,
   LeechHelp,
   StoryDraft,
   SentenceInput,
@@ -212,6 +214,9 @@ export class ProviderRouter implements WordEnricher, ExerciseTutor {
   }
   reviewWordGuess(input: WordGuessReviewInput): Promise<WordGuessReview> {
     return this.active.reviewWordGuess(input);
+  }
+  assessmentFeedback(input: AssessmentInput): Promise<AssessmentFeedback> {
+    return this.active.assessmentFeedback(input);
   }
   talkReview(input: TalkInput): Promise<TalkReview> {
     return this.active.talkReview(input);
