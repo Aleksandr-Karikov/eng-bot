@@ -347,6 +347,11 @@ body {
 .word-guess-results { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .translate-directions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .translate-directions button { white-space: normal; min-height: 44px; padding-inline: 8px; }
+.assessment-navigation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.assessment-navigation > button:only-child { grid-column: 1 / -1; }
+:is(.assessment-options, .assessment-navigation) > button { min-width: 0; min-height: 44px; height: auto; margin: 0; }
+.assessment-options > button { justify-content: flex-start; text-align: start; }
+:is(.assessment-options, .assessment-navigation) > button > :is(h6, span) { white-space: normal; overflow-wrap: anywhere; }
 [data-vocabulary-source] { -webkit-user-select: text; user-select: text; }
 .daily-task { gap: 8px; }
 .daily-task-head { display: flex; justify-content: space-between; gap: 8px; }

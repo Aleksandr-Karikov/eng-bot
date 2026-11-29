@@ -93,7 +93,7 @@ export function Assessment({ visible, onExit }: { visible: boolean; onExit: () =
           {question?.passage && <Text lang="en" className="word-guess-target">{question.passage}</Text>}
           {question?.listening && <AssessmentAudio key={question.id} id={question.id} />}
           {question && (
-            <div className="actions">
+            <div className="actions assessment-options">
               {question.options.map((option, index) => (
                 <Button key={option} mode={answers[step] === index ? "filled" : "bezeled"}
                   aria-pressed={answers[step] === index} onClick={() => setAnswers((prior) => prior.map((value, i) => i === step ? index : value))}>
@@ -107,9 +107,9 @@ export function Assessment({ visible, onExit }: { visible: boolean; onExit: () =
               const value = event.target.value;
               setWriting((prior) => prior.map((answer, i) => i === writingIndex ? value : answer));
             }} />}
-          <div className="row">
+          <div className="assessment-navigation">
             {step > 0 && <Button mode="gray" disabled={busy} onClick={() => setStep(step - 1)}>Назад</Button>}
-            <Button stretched loading={busy} disabled={busy} onClick={advance}>
+            <Button loading={busy} disabled={busy} onClick={advance}>
               {step === total - 1 ? "Посмотреть результат" : (question ? answers[step] === null : !writing[writingIndex]?.trim()) ? "Пропустить" : "Дальше"}
             </Button>
           </div>
