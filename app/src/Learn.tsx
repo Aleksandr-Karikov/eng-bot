@@ -347,7 +347,7 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
 
   if (correcting) return (
     <>
-      <div className="section-nav">{corner}</div>
+      <div className="floating-menu">{corner}</div>
       <CorrectionForm word={correcting} onDone={(saved) => {
         setCorrecting(undefined);
         if (saved) {

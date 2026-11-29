@@ -106,7 +106,7 @@ export function App() {
 
   return (
     <div className="app-shell">
-      {page !== "learn" && <div className="section-nav">{menu}</div>}
+      {page !== "learn" && <div className="floating-menu">{menu}</div>}
       {(page === "learn" || keepResult) && <Learn
         visible={page === "learn"}
         onSets={openSets}
