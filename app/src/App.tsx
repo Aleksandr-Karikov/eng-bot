@@ -141,12 +141,15 @@ function CornerMenu({ items, current, onPick }: {
   const trigger = useRef<HTMLButtonElement>(null);
   const close = () => {
     setOpen(false);
-    trigger.current?.focus();
+    trigger.current?.focus({ preventScroll: true });
   };
   return (
     <div className="corner-menu" onKeyDown={(event) => { if (open && event.key === "Escape") close(); }}>
       <button ref={trigger} type="button" className="corner-button" aria-label="Меню" aria-expanded={open}
-        aria-controls={open ? "section-menu" : undefined} onClick={() => setOpen((v) => !v)}>
+        aria-controls={open ? "section-menu" : undefined} onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true });
+          setOpen((v) => !v);
+        }}>
         {open ? <IconClose size={18} /> : <IconMenu size={18} />}
       </button>
       {open && (
