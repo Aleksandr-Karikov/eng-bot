@@ -140,6 +140,13 @@ export const IconTasks = (p: IconProps) => (
   <Svg {...p}><path d="m3 7 2 2 4-4m2 3h10m-18 7 2 2 4-4m2 3h10" /></Svg>
 );
 
+export const IconAssessment = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="10.5" cy="10.5" r="6.5" />
+    <path d="m15.1 15.1 5 5M7.5 10.5l2 2 3.5-3.5" />
+  </Svg>
+);
+
 /**
  * Буквы «Aa» — грамматика.
  *

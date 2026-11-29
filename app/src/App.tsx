@@ -14,7 +14,7 @@ import { WordGuessScreen } from "./WordGuess";
 import { TranslateScreen } from "./Translate";
 import { DailyTasksScreen } from "./DailyTasks";
 import { Assessment } from "./Assessment";
-import { IconBook, IconBox, IconChart, IconChat, IconClose, IconEye, IconGrammar, IconMenu, IconSettings, IconShield, IconTasks, IconTranslate } from "./icons";
+import { IconAssessment, IconBook, IconBox, IconChart, IconChat, IconClose, IconEye, IconGrammar, IconMenu, IconSettings, IconShield, IconTasks, IconTranslate } from "./icons";
 import { haptic } from "./telegram";
 
 type Page = "learn" | "words" | "learning" | "settings" | "progress" | "sets" | "boss" | "grammar" | "word-guess" | "translate" | "daily-tasks" | "assessment";
@@ -98,7 +98,7 @@ export function App() {
     { page: "grammar", icon: <IconGrammar size={16} />, label: "Грамматика" },
     { page: "word-guess", icon: <IconChat size={16} />, label: "Объясни слово" },
     { page: "progress", icon: <IconChart size={16} />, label: "Прогресс" },
-    { page: "assessment", icon: <IconTasks size={16} />, label: "Диагностика английского" },
+    { page: "assessment", icon: <IconAssessment size={16} />, label: "Диагностика английского" },
     { page: "daily-tasks", icon: <IconTasks size={16} />, label: "Задания на день" },
     ...(bossOn ? [{ page: "boss" as const, icon: <IconShield size={16} />, label: "Босс недели" }] : []),
     { page: "settings", icon: <IconSettings size={16} />, label: "Настройки" },
