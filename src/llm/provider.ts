@@ -149,6 +149,10 @@ export class ProviderRouter implements WordEnricher, ExerciseTutor {
   enrich(term: string, translationHint?: string, context?: string): Promise<Enrichment> {
     return this.active.enrich(term, translationHint, context);
   }
+
+  explainInContext(selection: string, line: string, before: string[], after: string[]) {
+    return this.active.explainInContext(selection, line, before, after);
+  }
   enrichFast(term: string): Promise<Enrichment> {
     return this.active.enrichFast(term);
   }

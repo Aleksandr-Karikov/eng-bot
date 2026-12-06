@@ -5,12 +5,14 @@
   window.__wordbossLoaded = true;
 
   const HISTORY = 200;
+  const EXPLAIN_NEIGHBORS = 6; // Совпадает с серверным пределом в src/capture/capture.ts.
   /** Реплика длиннее — скорее всего, не субтитр, а кусок страницы. */
   const MAX_LINE = 300;
 
   const state = {
     video: null,
-    lines: [], // последние реплики, новые в конце
+    lines: [], // { text, group }, новые в конце
+    subtitleGroup: Symbol(),
     index: -1, // какую показываем
     selection: null, // [start, end] индексы слов
     anchor: null,
@@ -98,21 +100,22 @@
 
   function pushLine(raw, source) {
     const line = cleanCue(raw || "");
-    const last = state.lines.length - 1;
+    const group = state.subtitleGroup;
+    const last = state.lines.at(-1);
     if (!line || line.length > MAX_LINE || !looksLikeSpeech(line)) return;
-    if (state.lines[last] === line) return;
+    if (last?.group === group && last.text === line) return;
     // Плеер набирает реплику по буквам: дописанное продолжение — та же строка, а не новая,
     // иначе история заполняется обрывками и листать назад некуда. Стирание окна (строка короче) — не реплика.
-    if (source === "dom" && last >= 0) {
-      if (state.lines[last].startsWith(line)) return;
-      if (line.startsWith(state.lines[last])) {
-        state.lines[last] = line;
+    if (source === "dom" && last?.group === group) {
+      if (last.text.startsWith(line)) return;
+      if (line.startsWith(last.text)) {
+        last.text = line;
         render();
         return;
       }
     }
     debug(source, line);
-    state.lines.push(line);
+    state.lines.push({ text: line, group });
     if (state.lines.length > HISTORY) {
       state.lines.shift();
       state.index -= 1;
@@ -132,7 +135,9 @@
       track.__wordboss = true;
       // Выключенная дорожка не присылает реплики; «hidden» — присылает, но не рисует поверх видео.
       if (track.mode === "disabled" && looksEnglish(track)) track.mode = "hidden";
-      track.addEventListener("cuechange", () => readTrack(track, "cuechange"));
+      track.addEventListener("cuechange", () => {
+        if (video === state.video) readTrack(track, "cuechange");
+      });
     };
     Array.from(video.textTracks).forEach(hook);
     video.textTracks.addEventListener("addtrack", (e) => hook(e.track));
@@ -187,10 +192,15 @@
     const video = videos.sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0];
     if (!video || video === state.video) return;
     state.video = video;
+    state.subtitleGroup = Symbol();
     debug("video", video.currentSrc, "tracks:", Array.from(video.textTracks).map((t) => `${t.kind}/${t.label}/${t.language}/${t.mode}`));
     watchTracks(video);
     position();
   }
+
+  document.addEventListener("seeking", (event) => {
+    if (event.target === state.video) state.subtitleGroup = Symbol();
+  }, true);
 
   // ---------- Панель ----------
 
@@ -241,7 +251,7 @@
   /** «📍 Ещё пример»: эта реплика сохранится у слова — на карточке будет видно, где оно встретилось снова. */
   async function sendExample() {
     const entry = state.popup;
-    const line = state.lines[state.index];
+    const line = state.lines[state.index]?.text;
     if (!entry || !line) return;
     hidePopup();
     try {
@@ -282,7 +292,7 @@
   }
 
   function render() {
-    const line = state.lines[state.index];
+    const line = state.lines[state.index]?.text;
     panel.classList.toggle("wb-hidden", !line && !state.notice && !state.queue.length);
     explanationEl.hidden = !line || explanationContext !== line || explanationSelection !== selectedText();
     countEl.textContent = state.added.size ? `➕ ${state.added.size}` : "";
@@ -312,7 +322,7 @@
   }
 
   function selectedText() {
-    const line = state.lines[state.index];
+    const line = state.lines[state.index]?.text;
     if (!line || !state.selection) return "";
     const list = tokens(line);
     const [a, b] = state.selection;
@@ -333,7 +343,7 @@
   let queueSeq = 0;
 
   function send() {
-    const line = state.lines[state.index];
+    const line = state.lines[state.index]?.text;
     if (!line) return;
     enqueue(selectedText(), line);
     state.selection = null;
@@ -342,8 +352,12 @@
   }
 
   async function explain() {
-    const context = state.lines[state.index];
-    if (!context) return;
+    const entry = state.lines[state.index];
+    if (!entry) return;
+    const { text: context, group } = entry;
+    const nearby = (start, end) => state.lines.slice(start, end).filter((line) => line.group === group).map((line) => line.text);
+    const before = nearby(Math.max(0, state.index - EXPLAIN_NEIGHBORS), state.index);
+    const after = nearby(state.index + 1, state.index + 1 + EXPLAIN_NEIGHBORS);
     const selection = selectedText();
     const request = ++explainRequest;
     explanationContext = context;
@@ -351,7 +365,7 @@
     explanationEl.textContent = "Объясняю…";
     explanationEl.hidden = false;
     try {
-      const res = await chrome.runtime.sendMessage({ type: "explain", payload: { text: selection || context, context } });
+      const res = await chrome.runtime.sendMessage({ type: "explain", payload: { text: selection || context, context, before, after } });
       if (request !== explainRequest) return;
       explanationEl.textContent = res?.ok
         ? [`${selection || context} — ${res.translation}`, res.explanation, res.example ? `Пример: ${res.example}` : ""].filter(Boolean).join("\n")
@@ -554,7 +568,7 @@
   panel.querySelector(".wb-add").addEventListener("click", send);
   panel.querySelector(".wb-explain").addEventListener("click", () => void explain());
   panel.querySelector(".wb-copy").addEventListener("click", async () => {
-    const text = selectedText() || state.lines[state.index];
+    const text = selectedText() || state.lines[state.index]?.text;
     if (!text) return;
     const ok = await copyText(text);
     toast(ok ? "Скопировано" : "Не удалось скопировать", ok ? "wb-ok" : "wb-err");
@@ -664,7 +678,8 @@
   function showText(text) {
     const parts = splitText(text);
     if (!parts.length) return fail("Не нашёл тут английского текста 🤔");
-    state.lines = [...state.lines, ...parts].slice(-HISTORY);
+    const group = Symbol();
+    state.lines = [...state.lines, ...parts.map((text) => ({ text, group }))].slice(-HISTORY);
     state.index = state.lines.length - parts.length;
     state.selection = null;
     state.notice = false;

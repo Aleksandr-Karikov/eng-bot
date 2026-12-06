@@ -36,6 +36,14 @@ const HTML = `<!doctype html><meta charset="utf-8">
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: "shell", args: ["--no-sandbox"] });
 const page = await browser.newPage();
 await page.setContent(HTML);
+await page.evaluate(() => {
+  window.explainRequests = [];
+  window.chrome.runtime = { sendMessage: async ({ type, payload }) => {
+    if (type !== "explain") return;
+    window.explainRequests.push(payload);
+    return { ok: true, translation: "перевод", explanation: "разбор", example: "" };
+  } };
+});
 await page.addStyleTag({ path: `${EXT}content.css` });
 await page.addScriptTag({ path: `${EXT}content.js` });
 await page.waitForSelector("#wordboss-panel", { timeout: 5000 });
@@ -85,6 +93,25 @@ check("реплика из сегментов — целиком", await visible
 await speak(["just", " what", " you mean"]);
 check("вторая реплика — целиком, без кусков первой", await visible(), "just what you mean");
 check("по строке на реплику, без обрывков", await history(), ["just what you mean", "I don't know"]);
+
+const before = ["Look at him.", "He fell.", "His shoulder hurts.", "He can't reach it.", "Can you help?", "What should I do?"];
+const after = ["I meant his shoulder.", "Oh, right.", "Give him a minute.", "Has he tried ice?", "I don't think so.", "I'll get some."];
+for (const line of before) await speak([line]);
+await speak(["You want to rub it for him, Pedro?"]);
+for (const line of [...after, "Here you are."]) await speak([line]);
+for (let i = 0; i <= after.length; i++) await page.click("#wordboss-panel .wb-prev");
+await page.click("#wordboss-panel .wb-word:first-child");
+await page.click("#wordboss-panel .wb-word:nth-of-type(13)");
+await page.click("#wordboss-panel .wb-explain");
+check("точное выделение и соседние реплики из истории", await page.evaluate(() => window.explainRequests.at(-1)), {
+  text: "You want to rub it for him", context: "You want to rub it for him, Pedro?", before, after,
+});
+await page.evaluate(() => window.__wordbossAPI.showText("Unrelated text from the screen."));
+await page.click("#wordboss-panel .wb-explain");
+check("отдельный захват не получает субтитры в контексте", await page.evaluate(() => window.explainRequests.at(-1)), {
+  text: "Unrelated text from the screen.", context: "Unrelated text from the screen.", before: [], after: [],
+});
+await page.mouse.move(5, 5);
 
 for (let i = 1; i <= 25; i++) await speak([`Line ${i} of the show`]);
 const deep = await history();

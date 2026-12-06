@@ -82,11 +82,13 @@ export function startCaptureServer(deps: Deps, port: number): Server {
         return send(result.ok ? 200 : result.status, result);
       }
       if (req.method === "POST" && url.pathname === "/explain") {
-        const body = (await readJson(req)) as Partial<CaptureInput>;
+        const body = (await readJson(req)) as Partial<CaptureInput> & { before?: unknown; after?: unknown };
         const result = await explainSelection(deps, {
           key: keyOf(body),
           text: typeof body.text === "string" ? body.text : "",
           context: typeof body.context === "string" ? body.context : "",
+          before: body.before,
+          after: body.after,
         });
         return send(result.ok ? 200 : result.status, result);
       }

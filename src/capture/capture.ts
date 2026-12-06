@@ -27,6 +27,7 @@ export type CaptureResult =
   | { ok: false; status: number; error: string };
 
 const MAX_TERM = 120;
+const EXPLAIN_NEIGHBORS = 6;
 
 /** Кавычки, тире и знаки по краям выделения — не часть слова. */
 export function cleanSelection(text: string): string {
@@ -57,18 +58,23 @@ export async function capture(deps: Deps, input: CaptureInput): Promise<CaptureR
 }
 
 /** Разобрать выделение в его реплике, не сохраняя слово в словарь. */
-export async function explainSelection(deps: Deps, input: CaptureInput) {
+export async function explainSelection(deps: Deps, input: CaptureInput & { before?: unknown; after?: unknown }) {
   const user = await userByCaptureKey(deps, input.key);
   if (!user) return { ok: false as const, status: 401, error: "Неверный ключ — возьми новый в боте: /extension" };
   const context = (input.context ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_CONTEXT);
-  const text = cleanSelection(input.text ?? "");
+  const text = (input.text ?? "").replace(/\s+/g, " ").trim();
   if (!text || text.length > MAX_CONTEXT) return { ok: false as const, status: 400, error: "Выдели слово, фразу или реплику покороче" };
   if (user.telegramId !== deps.adminTelegramId) {
     const quota = await checkAndCount(deps.db, { userId: user.id, kind: "explain", timeZone: user.timezone, now: deps.now(), limit: user.explainLimit ?? undefined });
     if (!quota.allowed) return { ok: false as const, status: 429, error: quota.refusal };
   }
   try {
-    const answer = await deps.enricher.enrich(text, undefined, context || undefined);
+    if (!deps.enricher.explainInContext) throw new Error("Missing subtitle explainer");
+    const nearbyLines = (value: unknown, start: number, end?: number) => Array.isArray(value)
+      ? value.slice(start, end).flatMap((line) => typeof line === "string" && line.trim() ? [line.slice(0, MAX_CONTEXT).trim()] : [])
+      : [];
+    const answer = await deps.enricher.explainInContext(text, context,
+      nearbyLines(input.before, -EXPLAIN_NEIGHBORS), nearbyLines(input.after, 0, EXPLAIN_NEIGHBORS));
     return { ok: true as const, translation: answer.translation, explanation: answer.explanation, example: answer.example };
   } catch (err) {
     console.error("Explain selection failed", modelFailureCode(err));

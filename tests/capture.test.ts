@@ -23,17 +23,18 @@ const line = "Let's not beat around the bush, we both know this deal is a long s
 
 async function setup() {
   const enrich = vi.fn(async (_term: string, _hint?: string, _context?: string): Promise<Enrichment> => ({ translation: "ходить вокруг да около", explanation: "", example: "" }));
+  const explainInContext = vi.fn<NonNullable<WordEnricher["explainInContext"]>>(async () => ({ translation: "маловероятно", explanation: "", example: "" }));
   const extract = vi.fn(async (_text: string): Promise<ExtractedItem[]> => [
     { term: "beat around the bush", translation: "ходить вокруг да около", explanation: "", example: "" },
     { term: "a long shot", translation: "маловероятно", explanation: "", example: "" },
   ]);
-  const enricher: WordEnricher = { enrich, extract, extractImage: async () => [], check: async () => ({ corrected: "", fixes: [], natural: "" }) };
+  const enricher: WordEnricher = { enrich, explainInContext, extract, extractImage: async () => [], check: async () => ({ corrected: "", fixes: [], natural: "" }) };
   const h = botHarness({ enricher });
   const user = await updateUser(h.db, (await makeUser(h.db, 100)).id, { canDm: true, captureKey: "secret-key" });
   const friend = await updateUser(h.db, (await makeUser(h.db, 200, "Артём")).id, { canDm: true });
   const room = await createRoom(h.db, { name: "R", createdBy: user.id, now: T0 });
   await joinRoom(h.db, { roomId: room.id, userId: friend.id, now: T0, makeCurrent: true });
-  return { h, enrich, extract, user, friend };
+  return { h, enrich, explainInContext, extract, user, friend };
 }
 
 const dms = (h: ReturnType<typeof botHarness>, chatId: number) =>
@@ -47,13 +48,14 @@ afterEach(() => {
 
 describe("words from the browser extension", () => {
   it("explains a selection in its context without adding a word", async () => {
-    const { h, enrich, user } = await setup();
+    const { h, enrich, explainInContext, user } = await setup();
     expect(await explainSelection(h.deps, { key: "wrong", text: "long shot", context: line })).toMatchObject({ ok: false, status: 401 });
     expect(await explainSelection(h.deps, { key: "secret-key", text: "", context: line })).toMatchObject({ ok: false, status: 400 });
     expect(await explainSelection(h.deps, { key: "secret-key", text: "a long shot", context: line })).toEqual({
-      ok: true, translation: "ходить вокруг да около", explanation: "", example: "",
+      ok: true, translation: "маловероятно", explanation: "", example: "",
     });
-    expect(enrich).toHaveBeenCalledWith("a long shot", undefined, line);
+    expect(explainInContext).toHaveBeenCalledExactlyOnceWith("a long shot", line, [], []);
+    expect(enrich).not.toHaveBeenCalled();
     expect(await h.db.select().from(words)).toEqual([]);
     expect(await quotaUsed(h.db, { userId: user.id, kind: "explain", timeZone: user.timezone, now: T0 })).toBe(1);
   });
@@ -75,13 +77,24 @@ describe("words from the browser extension", () => {
     const fetchImpl = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(new Response('{"error":{"code":503}}', { status: 503 }))
       .mockResolvedValueOnce(Response.json({ choices: [{ message: {
-        content: JSON.stringify({ translation: "маловероятно", explanation: "Шанс невелик.", example: "It's a long shot." }),
+        content: JSON.stringify({ translation: "Хочешь помассировать ему плечо?", explanation: "It относится к плечу.", example: "He rubbed my shoulder." }),
       } }] }));
     h.deps.enricher = new ClaudeCodeEnricher({ model: "test-model", timeoutMs: 5_000 },
       new OpenRouterBackend({ apiKey: "test-key", fetchImpl }));
-    expect(await explainSelection(h.deps, { key: "secret-key", text: "a long shot", context: line }))
-      .toMatchObject({ ok: true, translation: "маловероятно" });
+    const selection = "You want to rub it for him";
+    const context = `${selection}, Pedro?`;
+    const before = ["His shoulder hurts.", "He can't reach it."];
+    const after = ["I meant his shoulder."];
+    expect(await explainSelection(h.deps, { key: "secret-key", text: selection, context, before, after }))
+      .toMatchObject({ ok: true, translation: "Хочешь помассировать ему плечо?" });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const body = fetchImpl.mock.calls[0][1]?.body;
+    expect(typeof body).toBe("string");
+    const { messages } = JSON.parse(body as string);
+    const prompt = messages.at(-1).content;
+    expect(prompt).toContain("Если контекста мало, прямо скажи об этом");
+    expect(prompt).not.toContain("Правила словарной формы");
+    expect(JSON.parse(prompt.split("\n").at(-1))).toEqual({ before, line: context, after, selection });
     expect(await quotaUsed(h.db, { userId: user.id, kind: "explain", timeZone: user.timezone, now: T0 })).toBe(1);
   });
 
@@ -160,14 +173,19 @@ describe("words from the browser extension", () => {
   });
 
   it("listens on localhost: /ping checks the key, /capture adds", async () => {
-    const { h } = await setup();
+    const { h, explainInContext } = await setup();
     server = startCaptureServer(h.deps, 0);
     await new Promise((r) => server!.once("listening", r));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     expect(await (await fetch(`${base}/ping?key=secret-key`)).json()).toEqual({ ok: true, name: "User100", room: "R" });
     expect((await fetch(`${base}/ping?key=bad`)).status).toBe(401);
-    const explanation = await fetch(`${base}/explain`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: "secret-key", text: "a long shot", context: line }) });
-    expect(await explanation.json()).toMatchObject({ ok: true, translation: "ходить вокруг да около" });
+    const before = ["A".repeat(400), " The odds are low. ", "I know.", "Can we leave?", "Wait.", "Give it a chance."];
+    const after = ["Let's try anyway.", "Are you sure?", "Yes.", "Let's go.", "Come on.", "Follow me."];
+    const explanation = await fetch(`${base}/explain`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+      key: "secret-key", text: "a long shot", context: line, before: ["Too far back.", ...before], after: [...after, "Too far ahead."],
+    }) });
+    expect(await explanation.json()).toMatchObject({ ok: true, translation: "маловероятно" });
+    expect(explainInContext).toHaveBeenCalledExactlyOnceWith("a long shot", line, ["A".repeat(300), "The odds are low.", ...before.slice(2)], after);
     const res = await fetch(`${base}/capture`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: "secret-key", text: "long shot", context: line }) });
     expect(res.status).toBe(200);
     expect(((await res.json()) as { added: unknown[] }).added).toHaveLength(1);

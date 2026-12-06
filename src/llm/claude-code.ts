@@ -14,6 +14,7 @@ import {
   type WordCorrection,
   buildExtractPrompt,
   buildPrompt,
+  buildSubtitleExplanationPrompt,
   parseEnrichment,
   parseCheck,
   parseExtraction,
@@ -195,6 +196,10 @@ export class ClaudeCodeEnricher implements WordEnricher, ExerciseTutor {
 
   async enrich(term: string, translationHint?: string, context?: string): Promise<Enrichment> {
     return parseEnrichment(await this.ask(dictionaryFormPrompt(buildPrompt(term, translationHint, context)), this.opts.timeoutMs));
+  }
+
+  async explainInContext(selection: string, line: string, before: string[], after: string[]) {
+    return parseEnrichment(await this.ask(buildSubtitleExplanationPrompt(selection, line, before, after), this.opts.timeoutMs));
   }
 
   async correctWord(word: CorrectionWord, instruction: string): Promise<WordCorrection> {
