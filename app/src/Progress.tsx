@@ -55,6 +55,7 @@ export function ProgressScreen({ onExit }: { onExit: () => void }) {
       {friendId ? <FriendDashboard key={friendId} id={friendId} /> : (
         <>
           {data.recall && <RecallResults summary={data.recall} />}
+          {data.methods && <MethodResults profile={data.methods} />}
           <ActivityCharts days={data.activity} practice={data.practice} />
           <PersonalOverview data={data} />
         </>
@@ -67,6 +68,26 @@ export function ProgressScreen({ onExit }: { onExit: () => void }) {
       />
       {!friendId && <PersonalDetails data={data} />}
     </List>
+  );
+}
+
+const METHOD_NAMES = {
+  mnemonic: "Ассоциация", context: "Исходная фраза", example: "Пример вслух", own: "Своя фраза",
+};
+
+function MethodResults({ profile }: { profile: NonNullable<Progress["methods"]> }) {
+  const { preferred, stats } = profile;
+  return (
+    <Section header="Что запомнилось на следующий день" footer="За последние 60 дней. Учитываю первый ответ после паузы от 6 часов. Время — только на подсказку и самопроверку.">
+      <Cell multiline>{preferred
+        ? <>Чаще предлагаю «{METHOD_NAMES[preferred]}». Выбираю по числу слов, которые ты вспомнил, и времени на тренировку.</>
+        : "Пока сравниваю способы. Начну чаще предлагать один из них, когда проверим хотя бы по 4 слова двумя способами и увидим разницу."}</Cell>
+      {stats.map((row) => (
+        <Cell key={row.method} multiline subtitle={`Вспомнил ${row.remembered} из ${row.checked} · в среднем ${Math.round(row.seconds / row.checked)} с на слово`}>
+          {METHOD_NAMES[row.method]}
+        </Cell>
+      ))}
+    </Section>
   );
 }
 

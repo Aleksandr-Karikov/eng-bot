@@ -56,13 +56,13 @@ describe("самопроверка в Mini App", () => {
     const intro = { card, step: startRecall(card, "again") };
     expect(nextRecall([intro], 0, card, false)).toBeUndefined();
     expect(nextRecall([intro], 1, undefined, false)).toBe(intro);
-    const check = { card, step: scheduleRecall(card, 1, 0, []) };
+    const check = { card, step: scheduleRecall(card, 1, { method: "example", elapsed: 1000 }, []) };
     expect(nextRecall([check], 2, undefined, false)).toBeUndefined();
     expect(nextRecall([check], 3, undefined, false)).toBe(check);
     expect(nextRecall([check, intro], 3, undefined, false)).toBe(intro);
     expect(nextRecall([], 3, undefined, false)).toBeUndefined();
     expect(nextRecall([check], 1, undefined, true)).toBe(check);
-    expect(scheduleRecall(card, 1, 0, [{ ...card, reps: 1 }])).toBeUndefined();
+    expect(scheduleRecall(card, 1, { method: "example", elapsed: 1000 }, [{ ...card, reps: 1 }])).toBeUndefined();
   });
 
   it("скрывает все вхождения и не подменяет часть слова, учитывает пустые и выключенные материалы", async () => {

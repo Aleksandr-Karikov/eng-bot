@@ -519,6 +519,13 @@
       "when": 1795901876735,
       "tag": "0073_chunky_blindfold",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "6",
+      "when": 1797385408782,
+      "tag": "0074_mature_the_fury",
+      "breakpoints": true
     }
   ]
 }

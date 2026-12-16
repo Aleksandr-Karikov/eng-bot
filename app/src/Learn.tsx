@@ -1,6 +1,6 @@
 import type { RecallSummary } from "../../src/services/recall-records";
 import { QuickRecall } from "./QuickRecall";
-import { hasRepeat, nextRecall, scheduleRecall, startRecall, type QuickStep } from "./recallPractice";
+import { hasRepeat, nextRecall, scheduleRecall, startRecall, type CueChoice, type QuickStep } from "./recallPractice";
 import { RecallPrompt, RecallResults } from "./Recall";
 import { CorrectionForm } from "./CorrectionForm";
 import { cardAudioPath, preloadAudio } from "./sound";
@@ -9,7 +9,7 @@ import { setStudyLanguage, studyLanguage } from "./language";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Button, Chip, Placeholder, Progress, Spinner, Text } from "@telegram-apps/telegram-ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { addWord, ApiError, getMe, getQueue, pictureUrl, prepareWord, sendAnswer, sendDrillAnswer, undoAnswer, wordAction, type CardAnswer, type Card, type DrillItem, type Me, type QueueItem, type QueueMode } from "./api";
+import { addWord, ApiError, getMe, getQueue, pictureUrl, prepareWord, finishRecall, sendAnswer, sendDrillAnswer, undoAnswer, wordAction, type CardAnswer, type Card, type DrillItem, type Me, type QueueItem, type QueueMode } from "./api";
 import { ChoiceCard } from "./ChoiceCard";
 import { TypeCard } from "./TypeCard";
 import { DialogueCard } from "./DialogueCard";
@@ -46,7 +46,7 @@ function savedMode(): QueueMode {
 
 /** Сколько последних свайпов можно отменить подряд. */
 const UNDO_DEPTH = 5;
-type AnswerResult = Pick<Awaited<ReturnType<typeof sendAnswer>>, "result" | "energy">;
+type AnswerResult = Pick<Awaited<ReturnType<typeof sendAnswer>>, "result" | "energy" | "recallKey">;
 
 /** Карточки: очередь /learn со свайпами. */
 export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning, onDaily }: {
@@ -264,7 +264,7 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
   const card = queue[0];
   const upcoming = nextRecall(history, done, card?.kind === "card" ? card : undefined, !card && !loading && !error);
   const practice = upcoming?.step?.kind === "check" && (loading || error) ? undefined : upcoming;
-  const finishPractice = (cue?: number) => {
+  const finishPractice = (cue?: CueChoice) => {
     const step = practice && cue !== undefined
       ? scheduleRecall(practice.card, done, cue, queue) : undefined;
     setHistory((h) => h.map((entry) => entry === practice ? { ...entry, step } : entry));
@@ -383,7 +383,14 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
       {damageEffect}
       <Progress value={total ? (done / total) * 100 : 0} />
       <QuickRecall key={`${practice.card.cardId}-${practice.step.kind}`} card={practice.card}
-        view={me.view} step={practice.step} onFinish={finishPractice} />
+        view={me.view} step={practice.step} preferred={me.recallPreference} onFinish={finishPractice}
+        onChecked={({ method, elapsed }) => {
+          // Свайп отправляется в фоне. При отмене или сбое его ключ уже недействителен.
+          void practice.sent.then((result) => {
+            if (result?.recallKey) return finishRecall(practice.card.cardId, result.recallKey, method,
+              Math.max(1, Math.min(120, Math.round(elapsed / 1000))));
+          }).catch(() => {}); // Пропуск наблюдения не должен мешать занятию.
+        }} />
     </div>
   );
 

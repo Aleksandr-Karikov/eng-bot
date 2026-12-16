@@ -1,3 +1,4 @@
+import type { RecallMethod, RecallProfile } from "../../src/services/recall-methods";
 import type { RecallChallenge, RecallSummary } from "../../src/services/recall-records";
 import type { StudyLanguage } from "./language";
 import type { assessmentItems, AssessmentResult } from "../../src/app/assessment";
@@ -80,6 +81,7 @@ export interface Me {
   starterSet?: { id: number; title: string; total: number };
   /** Какие части карточки показывать (настройки → «Карточка»). */
   view: CardView;
+  recallPreference?: RecallMethod;
   /** Что играть самим при показе карточки: null — озвучка выключена. */
   voice: VoiceAccent | null;
   /** Режим «босс недели» включён: без него вкладка не показывается. */
@@ -195,7 +197,9 @@ export const getQueue = (mode: QueueMode = "all", extra = false) =>
 export const sendDrillAnswer = (item: DrillItem, correct: boolean) =>
   post<{ progress: DrillProgress | null }>("/api/drill", { category: item.category, correct }).then((r) => r.progress);
 export const sendAnswer = (card: Card, answer: CardAnswer) =>
-  postRetry<{ result: "ok" | "stale" | "practice" | "waiting"; damage: number; energy?: number }>("/api/answer", { cardId: card.cardId, reps: card.reps, answer, stage: card.stage, practice: card.practice, extra: card.extra });
+  postRetry<{ result: "ok" | "stale" | "practice" | "waiting"; recallKey?: string; damage: number; energy?: number }>("/api/answer", { cardId: card.cardId, reps: card.reps, answer, trackRecall: Boolean(card.quickRecall), stage: card.stage, practice: card.practice, extra: card.extra });
+export const finishRecall = (cardId: number, key: string, method: RecallMethod, seconds: number) =>
+  postRetry("/api/recall-practice", { cardId, key, method, seconds });
 export const undoAnswer = (card: Card) => postRetry("/api/undo", { cardId: card.cardId });
 
 /** Как слово идёт у меня: dropped — убрал у себя («Не для меня»). */
@@ -381,7 +385,7 @@ export const claimDailyTask = (id: string, day: string) => postRetry<DailyTasksS
 export const saveMistakes = (id: number, save: boolean) => post("/api/mistakes", { id, save });
 
 type ProgressFriend = { id: number; name: string };
-export type Progress = ProgressReport & { shareProgress: boolean; friends: ProgressFriend[] };
+export type Progress = ProgressReport & { methods?: RecallProfile; shareProgress: boolean; friends: ProgressFriend[] };
 export type FriendProgress = Pick<ProgressDashboard, "activity" | "calendar"> & ProgressFriend;
 
 export const getProgress = (signal: AbortSignal) => call<Progress>("/api/progress", { signal });

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -28,6 +29,7 @@ import { recordDrillAnswer } from "../services/mistakes";
 import { KNOW_STAGE } from "../services/goals";
 import { recordAnswer, countDueSplit, dueQueue, extraQueue, getDueItemByCard, nextReviewAt, QUEUE_SIZE, type StudyScope } from "../services/review";
 import { practiceQueue } from "../services/practice";
+import { recallProfile } from "../services/recall-methods";
 import { recallChallenges, type RecallChallenge } from "../services/recall-records";
 import { weakDirections } from "../services/weak-direction";
 import { ensurePersonalRoom, getRoom } from "../services/rooms";
@@ -131,6 +133,7 @@ export async function appMe(deps: Deps, user: User) {
     // Чем занять новичка: пустой `/learn` предлагает именно этот набор (см. `starterSet`).
     ...(starter ? { starterSet: { id: starter.set.id, title: starter.set.title, total: starter.total } } : {}),
     view: cardView(user),
+    recallPreference: (await recallProfile(deps.db, user, now))?.preferred,
     // 🗣 Каким произношением озвучивать карточку самим: null — озвучка выключена (как было всегда).
     voice: autoVoice(user) ?? null,
     // 🐉 Вкладка босса: личный режим И общий рубильник. Выключено — приложение не рисует кнопку вовсе.
@@ -326,7 +329,7 @@ export async function appDrillAnswer(deps: Deps, user: User, body: { category?: 
 type CardAnswer = Answer | "know" | "drop";
 const ANSWERS = new Set<unknown>(["again", "good", "easy", "know", "drop"]);
 
-export async function appAnswer(deps: Deps, user: User, body: { cardId?: unknown; reps?: unknown; answer?: unknown; stage?: unknown; practice?: unknown; extra?: unknown }) {
+export async function appAnswer(deps: Deps, user: User, body: { cardId?: unknown; reps?: unknown; answer?: unknown; stage?: unknown; practice?: unknown; extra?: unknown; trackRecall?: unknown }) {
   const cardId = Number(body.cardId);
   const reps = Number(body.reps);
   const answer = body.answer as CardAnswer;
@@ -341,7 +344,10 @@ export async function appAnswer(deps: Deps, user: User, body: { cardId?: unknown
     const dropped = await dropNewCard(deps.db, user.id, cardId);
     return { status: 200, body: { ok: true, result: dropped ? "ok" : "stale", damage: 0 } };
   }
+  const recallKey = body.trackRecall === true && body.extra !== true && (stage === "en_ru" || stage === "ru_en")
+    && (answer === "again" || (reps === 0 && answer === "good")) ? randomUUID() : undefined;
   const result = await recordAnswer(deps.db, {
+    recallKey,
     userId: user.id,
     cardId,
     expectedReps: reps,
@@ -350,7 +356,7 @@ export async function appAnswer(deps: Deps, user: User, body: { cardId?: unknown
     stage: answer === "know" ? KNOW_STAGE : `app_${stage}`,
     extra: body.extra === true,
   });
-  return { status: 200, body: { ok: true, ...result } };
+  return { status: 200, body: { ok: true, ...result, ...(recallKey && result.result === "ok" ? { recallKey } : {}) } };
 }
 
 /** Своё слово: только из карточек этого человека — чужие слова через API не достать. */
@@ -394,11 +400,12 @@ async function fromTelegram(api: Api | undefined, word: Word): Promise<Buffer | 
 
 export async function appProgress(deps: Deps, user: User) {
   const room = user.currentRoomId != null ? await getRoom(deps.db, user.currentRoomId) : undefined;
-  const [report, friends] = await Promise.all([
+  const [report, friends, methods] = await Promise.all([
     progressReport(deps.db, user, room, deps.now()),
     progressFriends(deps.db, user.id),
+    recallProfile(deps.db, user, deps.now()),
   ]);
-  return { ...report, shareProgress: user.shareProgress, friends: friends.map(({ id, name }) => ({ id, name })) };
+  return { ...report, methods, shareProgress: user.shareProgress, friends: friends.map(({ id, name }) => ({ id, name })) };
 }
 
 export async function appFriendProgress(deps: Deps, user: User, id: number) {

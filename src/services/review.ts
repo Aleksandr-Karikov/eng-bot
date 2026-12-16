@@ -261,7 +261,7 @@ async function reviewDamage(db: Db, userId: number, roomId: number | null | unde
   };
 }
 
-type RecordAnswerInput = { userId: number; cardId: number; expectedReps: number; answer: Answer; now: Date; stage?: string; extra?: boolean };
+type RecordAnswerInput = { userId: number; cardId: number; expectedReps: number; answer: Answer; now: Date; stage?: string; extra?: boolean; recallKey?: string };
 type RecordedAnswer = { result: "ok" | "stale" | "waiting"; damage: number; energy?: number };
 
 export function recordAnswer(db: Db, input: RecordAnswerInput): Promise<RecordedAnswer> {
@@ -345,6 +345,7 @@ async function saveAnswer(db: Db, input: RecordAnswerInput): Promise<RecordedAns
         rating: input.answer,
         ...damage,
         stage: input.stage ?? null,
+        recallKey: input.recallKey,
         reviewedAt: input.now,
         before: JSON.stringify(before),
       })

@@ -1,6 +1,8 @@
+import type { RecallMethod } from "../../src/services/recall-methods";
 import type { Card, CardAnswer, CardView, QueueItem } from "./api";
 
-export type QuickStep = { kind: "cue" } | { kind: "check"; after: number; cue: number };
+export type CueChoice = { method: RecallMethod; elapsed: number };
+export type QuickStep = { kind: "cue" } | { kind: "check"; after: number; cue: CueChoice };
 
 export function startRecall(card: Card, value: CardAnswer): QuickStep | undefined {
   if (!card.quickRecall || (value !== "again" && !(card.isNew && value === "good"))) return;
@@ -21,22 +23,28 @@ export function hasRepeat(card: Card, queue: QueueItem[]) {
   return queue.slice(0, 3).some((item) => item.kind === "card" && item.cardId === card.cardId);
 }
 
-export function scheduleRecall(card: Card, done: number, cue: number, queue: QueueItem[]): QuickStep | undefined {
+export function scheduleRecall(card: Card, done: number, cue: CueChoice, queue: QueueItem[]): QuickStep | undefined {
   if (hasRepeat(card, queue)) return;
   return { kind: "check", after: done + 2, cue };
 }
 
-export function recallCues(card: Card, view: CardView) {
+export function recallCues(card: Card, view: CardView, preferred?: RecallMethod, draw = 0) {
   const { mnemonic, example, context } = card.word;
-  const cues: { title: string; text: string }[] = [];
-  if (view.mnemonic && mnemonic.trim()) cues.push({ title: "Ассоциация", text: mnemonic });
-  if (view.context && context.trim()) cues.push({ title: "Вспомни, где встретилось слово", text: context });
+  const cues: { method: RecallMethod; title: string; text: string }[] = [];
+  if (view.mnemonic && mnemonic.trim()) cues.push({ method: "mnemonic", title: "Представь этот образ", text: mnemonic });
+  if (view.context && context.trim()) cues.push({ method: "context", title: "Вспомни, где встретилось слово", text: context });
   if (view.example && example.trim() && !cues.some((c) => c.text === example)) {
-    cues.push({ title: "Произнеси фразу вслух", text: example });
+    cues.push({ method: "example", title: "Произнеси фразу вслух", text: example });
   }
-  if (!cues.length) cues.push({ title: "Свяжи слово с собой", text: "Вспомни случай из жизни, когда тебе пригодилось бы это слово. Скажи фразу вслух." });
   // На повторе начинаем со знакомой ситуации, если она есть.
   if (!card.isNew && cues.length > 1 && cues[0].text === mnemonic) cues.push(...cues.splice(0, 1));
+  cues.push({ method: "own", title: "Свяжи слово с собой", text: "Вспомни случай из жизни, когда тебе пригодилось бы это слово. Скажи фразу вслух." });
+
+  // При равных данных пробуем разные способы. После выбора оставляем четверть показов на сравнение.
+  const best = cues.findIndex((cue) => cue.method === preferred);
+  const first = best < 0 ? Math.floor(draw * cues.length)
+    : draw < 0.75 ? best : Math.floor((draw - 0.75) * 4 * cues.length);
+  if (first > 0) cues.unshift(...cues.splice(first, 1));
   return cues;
 }
 

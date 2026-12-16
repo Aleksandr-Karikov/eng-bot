@@ -387,6 +387,11 @@ export const reviewLogs = sqliteTable("review_logs", {
   reviewedAt: integer("reviewed_at", { mode: "timestamp_ms" }).notNull(),
   /** JSON карточки до ответа ({ due, state, reps, stability, fsrs }) — чтобы ответ можно было отменить; null у старых записей. */
   before: text("before"),
+  /** Самопроверка Mini App привязана к исходному ответу. Текст ученика не сохраняется. */
+  recallKey: text("recall_key"),
+  recallMethod: text("recall_method"),
+  recallSeconds: integer("recall_seconds"),
+  recallAt: integer("recall_at", { mode: "timestamp_ms" }),
 }, (t) => [
   index("review_logs_user_time_idx").on(t.userId, t.reviewedAt),
   index("review_logs_card_idx").on(t.cardId),

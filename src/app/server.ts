@@ -12,6 +12,7 @@ import { claimDailyTask, dailyTasks } from "../services/study-activities";
 import { proxy } from "hono/proxy";
 import type { Deps } from "../bot/context";
 import type { User } from "../db/schema";
+import { finishRecall } from "../services/recall-methods";
 import { recallSummary } from "../services/recall-records";
 import { undoAnswer } from "../services/review";
 import { takeLearningWord } from "../services/learning";
@@ -115,6 +116,10 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
   app.post("/api/answer", async (c) => {
     const r = await appAnswer(deps, c.get("user"), await readBody(c));
     return c.json(r.body, r.status as 200 | 400);
+  });
+  app.post("/api/recall-practice", async (c) => {
+    const ok = await finishRecall(deps.db, c.get("user").id, deps.now(), await readBody(c));
+    return ok ? c.json({ ok }) : c.json({ ok, error: "Не удалось записать способ запоминания." }, 400);
   });
   // ✍️ 🎧 Ответ текстом: проверка и оценка карточки; «Сохранить ошибки» после разбора своего предложения.
   app.post("/api/check", async (c) => {
