@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { cards, reviewLogs } from "../src/db/schema";
+import { cards, reviewLogs, rooms } from "../src/db/schema";
 import type { ExerciseTutor, StoryDraft } from "../src/llm/tutor";
-import { createRoom } from "../src/services/rooms";
+import { createRoom, linkGroup } from "../src/services/rooms";
 import { updateUser } from "../src/services/users";
 import { saveWord } from "../src/services/words";
 import { botHarness, buttonData } from "./bot-harness";
@@ -51,6 +51,16 @@ describe("📖 /story", () => {
     const text = sent(h).find((t) => t.startsWith("📖 <b>"))!;
     expect(text).toContain("Tom was <b>frazzled</b>");
     expect(text).toMatch(/<tg-spoiler>[^]*hangar — t-hangar/);
+  });
+
+  it("публикует историю в привязанной группе по команде", async () => {
+    const { h, story } = setup();
+    await room(h, ["bank", "hangar", "frazzled"]);
+    await linkGroup(h.db, (await h.db.select().from(rooms))[0].id, -500);
+    await h.bot.handleUpdate(h.groupMessage(100, -500, "/story"));
+    await vi.waitFor(() => expect(sent(h).some((t) => t.startsWith("❓ 2/2"))).toBe(true));
+    expect(story).toHaveBeenCalledTimes(1);
+    expect(h.calls.filter((c) => c.method === "sendMessage").every((c) => c.payload.chat_id === -500)).toBe(true);
   });
 
   it("answers each question privately in a popup", async () => {

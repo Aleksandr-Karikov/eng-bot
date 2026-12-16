@@ -49,7 +49,6 @@ import { GrammarGenerator } from "./services/grammar";
 import { startReminderLoop } from "./reminder-loop";
 import { startMeetingPollLoop } from "./bot/meeting-poll-loop";
 import type { Deps } from "./bot/context";
-import { publishStory } from "./bot/handlers/story";
 
 try {
   process.loadEnvFile(".env");
@@ -264,7 +263,6 @@ const stopReminders = startReminderLoop({
   // Пути для уборки (E29): кэш озвучки и голосовые записи.
   audioDir: resolve("data/audio"),
   voiceSamplesDir: deps.voiceSamplesDir,
-  story: async (room) => room.telegramChatId != null && publishStory(bot.api, deps, room.telegramChatId, room),
 });
 const stopMeetingPolls = startMeetingPollLoop(db, now, bot.api);
 const stopPainter =

@@ -83,7 +83,7 @@ describe("weekly digest", () => {
     await review(a.db, a.bob.id, 1, nsk("2026-10-17T12:00"));
     const now = () => nsk("2026-10-18T20:00");
 
-    // Первый тик: Telegram отказывает — ни группа, ни личка не принимают.
+    // Первый тик: Telegram отказывает в доставке.
     const failing = {
       dms: [] as unknown[],
       groups: [] as unknown[],
@@ -96,7 +96,7 @@ describe("weekly digest", () => {
     // Второй тик: доставка проходит — и только теперь отметка ставится.
     const working = fakeNotifier();
     await sendDigests({ db: a.db, notifier: working, now });
-    expect(working.groups.length + working.dms.length).toBeGreaterThan(0);
+    expect(working.dms.length).toBeGreaterThan(0);
     expect(await collectDigests(a.db, now())).toEqual([]);
   });
 
@@ -105,7 +105,7 @@ describe("weekly digest", () => {
     expect(await collectDigests(db, nsk("2026-10-25T20:00"))).toEqual([]);
   });
 
-  it("posts to the linked group, otherwise DMs every member", async () => {
+  it("only sends the room digest to DMs for rooms without a group", async () => {
     const a = await setup();
     await review(a.db, a.bob.id, 1, nsk("2026-10-17T12:00"));
     const toDms = fakeNotifier();
@@ -116,12 +116,10 @@ describe("weekly digest", () => {
     await linkGroup(b.db, b.room.id, -900);
     await review(b.db, b.bob.id, 1, nsk("2026-10-17T12:00"));
     const toGroup = fakeNotifier();
-    const stories: number[] = [];
-    await sendDigests({ db: b.db, notifier: toGroup, now: () => nsk("2026-10-18T20:00"), story: async (room) => stories.push(room.id) });
-    expect(toGroup.groups.map((g) => g.chatId)).toEqual([-900]);
+    await sendDigests({ db: b.db, notifier: toGroup, now: () => nsk("2026-10-18T20:00") });
+    expect(toGroup.groups).toEqual([]);
     expect(toGroup.dms).toEqual([]);
-    // Вслед за итогами в группу — история из слов недели.
-    expect(stories).toEqual([b.room.id]);
+    expect(await collectDigests(b.db, nsk("2026-10-18T20:00"))).toEqual([]);
   });
 });
 

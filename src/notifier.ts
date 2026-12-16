@@ -34,14 +34,4 @@ export class Notifier {
       return false;
     }
   }
-
-  async group(chatId: number, text: string, other?: SendOptions): Promise<boolean> {
-    try {
-      await this.api.sendMessage(chatId, text, other);
-      return true;
-    } catch (err) {
-      console.error("Group send failed", chatId, err);
-      return false;
-    }
-  }
 }

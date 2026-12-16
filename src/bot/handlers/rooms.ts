@@ -149,7 +149,7 @@ export function registerRooms(bot: Bot<BotContext>, deps: Deps): void {
   });
 
   /**
-   * 🕐 /roomtz — пояс комнаты, по которому считаются границы недели босса и слово дня.
+   * 🕐 /roomtz — пояс комнаты, по которому считаются границы недели босса.
    *
    * Меняет только автор комнаты: это решение, затрагивающее всех участников. Обычно пояс ставится сам —
    * из пояса автора и с телефона в приложении; команда нужна, когда тот угадан неверно.
@@ -164,7 +164,7 @@ export function registerRooms(bot: Bot<BotContext>, deps: Deps): void {
     if (!asked) {
       return void (await ctx.reply(
         `🕐 Пояс комнаты «${esc(room.name)}»: <b>${esc(roomTimezoneLabel(room.timezone))}</b>\n\n` +
-        "По нему считаются неделя босса, трофеи и слово дня.\n" +
+        "По нему считаются неделя босса и трофеи.\n" +
         "Сменить: <code>/roomtz Europe/Moscow</code> — или <code>/roomtz auto</code>, чтобы взять твой пояс.",
         HTML,
       ));

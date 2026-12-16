@@ -29,7 +29,7 @@ describe("spotting room words in chat", () => {
   });
 });
 
-describe("👏 in the group", () => {
+describe("quiet word tracking in the group", () => {
   async function setup() {
     const h = botHarness();
     const user = await updateUser(h.db, (await makeUser(h.db, 100)).id, { canDm: true });
@@ -39,12 +39,12 @@ describe("👏 in the group", () => {
     return h;
   }
 
-  it("reacts once per word a day and counts it", async () => {
+  it("counts a word once a day without a reaction or a prompt to open DMs", async () => {
     const h = await setup();
     await h.bot.handleUpdate(h.groupMessage(100, -500, "that was a prudent idea"));
-    expect(h.calls.filter((c) => c.method === "setMessageReaction").map((c) => c.payload.reaction)).toEqual([[{ type: "emoji", emoji: "👏" }]]);
     await h.bot.handleUpdate(h.groupMessage(100, -500, "very prudent again"));
-    expect(h.calls.filter((c) => c.method === "setMessageReaction")).toHaveLength(1);
+    await h.bot.handleUpdate(h.groupMessage(200, -500, "hello everyone"));
+    expect(h.calls.filter((c) => c.method === "setMessageReaction" || c.method === "sendMessage")).toEqual([]);
     expect(await h.db.select().from(wordUses)).toHaveLength(1);
   });
 

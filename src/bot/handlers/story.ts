@@ -17,10 +17,9 @@ type StoryDeps = Pick<Deps, "db" | "tutor" | "random" | "now">;
  * Пишет историю из слов комнаты и отправляет её в чат с вопросами на понимание.
  * userId — история для одного человека: в неё попадут слова, которые он забывал. false — слов мало.
  */
-export async function publishStory(api: Api, deps: StoryDeps, chatId: number, room: Room, userId?: number): Promise<boolean> {
+async function publishStory(api: Api, deps: StoryDeps, chatId: number, room: Room, userId?: number): Promise<boolean> {
   const glossary = await storyWords(deps.db, room.id, deps.random, userId);
   if (glossary.length < MIN_WORDS) return false;
-  // Истории выходят и по расписанию, вне апдейта, — язык берём у комнаты.
   const draft = await deps.tutor.story(glossary);
   const story = await saveStory(deps.db, room.id, draft, glossary, deps.now());
   await api.sendMessage(chatId, storyText(story, glossary), { ...HTML, reply_markup: storyKeyboard(story.id) });

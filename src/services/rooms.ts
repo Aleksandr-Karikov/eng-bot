@@ -12,7 +12,7 @@ export async function createRoom(
   db: Db,
   input: { name: string; createdBy: number; now: Date; telegramChatId?: number; personal?: boolean },
 ): Promise<Room> {
-  // Пояс комнаты — пояс автора на момент создания: по нему считаются границы недели и слово дня.
+  // Пояс комнаты — пояс автора на момент создания: по нему считаются границы недели.
   const author = await getUser(db, input.createdBy);
   const [room] = await db
     .insert(rooms)
@@ -214,7 +214,7 @@ export async function renameRoom(db: Db, roomId: number, name: string): Promise<
 }
 
 /**
- * Сменить пояс комнаты. Меняет границу недели — босс, цель, монеты, трофеи и слово дня переедут вместе с ней.
+ * Сменить пояс комнаты. Меняет границу недели — босс, цель, монеты и трофеи переедут вместе с ней.
  *
  * Пояс проверяется: неизвестное значение сделало бы неделю невычислимой. Вызывать только для владельца
  * комнаты — это решение, затрагивающее всех участников.

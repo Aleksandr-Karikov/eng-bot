@@ -48,7 +48,7 @@ describe("/edit with a dash in the translation", () => {
   });
 });
 
-describe("digest catch-up and fallback", () => {
+describe("digest catch-up", () => {
   it("catches up within 48 hours after Sunday 20:00 if the bot was down", () => {
     expect(digestDue({ lastDigestDate: null }, nsk("2026-10-19T09:00"))).toBe("2026-10-18");
     expect(digestDue({ lastDigestDate: "2026-10-18" }, nsk("2026-10-19T09:00"))).toBeNull();
@@ -57,7 +57,7 @@ describe("digest catch-up and fallback", () => {
     expect(digestDue({ lastDigestDate: "2026-10-11" }, nsk("2026-10-18T19:59"))).toBeNull();
   });
 
-  it("falls back to DMs when the group post fails", async () => {
+  it("does not forward group digests to DMs on catch-up", async () => {
     const db = testDb();
     const alice = await updateUser(db, (await makeUser(db, 1, "Alice")).id, { canDm: true });
     const room = await createRoom(db, { name: "R", createdBy: alice.id, now: nsk("2026-10-12T10:00") });
@@ -67,8 +67,8 @@ describe("digest catch-up and fallback", () => {
     await answerCard(db, { userId: alice.id, cardId: item.card.id, expectedReps: 0, answer: "good", now: nsk("2026-10-16T12:00") });
     const dms: string[] = [];
     const notifier = { dm: async (u: User) => (dms.push(u.firstName), true), group: async () => false };
-    await sendDigests({ db, notifier, now: () => nsk("2026-10-18T20:00") });
-    expect(dms).toEqual(["Alice"]);
+    await sendDigests({ db, notifier, now: () => nsk("2026-10-19T09:00") });
+    expect(dms).toEqual([]);
   });
 });
 

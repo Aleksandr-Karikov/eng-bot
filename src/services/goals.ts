@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lt } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { cards, reviewLogs, rooms, users, words, type Room } from "../db/schema";
 import { latestDigestMoment, roomTimeZone, WEEK_MS } from "./digest";
@@ -177,7 +177,7 @@ export async function setWeeklyGoal(db: Db, roomId: number, goal: number): Promi
 }
 
 /**
- * Комнаты, которые только что выполнили цель недели; помечает, чтобы поздравить один раз.
+ * Комнаты без группы, которые выполнили цель недели. Участники получают поздравление в личку.
  *
  * Ключ недели у каждой комнаты свой — по её поясу. Поэтому отбор идёт в памяти, а не одним `where` по
  * общему `week.date`: у комнаты в Москве и комнаты в Новосибирске это разные даты воскресенья, и общий
@@ -185,7 +185,7 @@ export async function setWeeklyGoal(db: Db, roomId: number, goal: number): Promi
  */
 export async function collectGoalsReached(db: Db, now: Date): Promise<Array<{ room: Room; progress: GoalProgress; date: string }>> {
   const result: Array<{ room: Room; progress: GoalProgress; date: string }> = [];
-  for (const room of await db.select().from(rooms)) {
+  for (const room of await db.select().from(rooms).where(isNull(rooms.telegramChatId))) {
     const week = latestDigestMoment(now, roomTimeZone(room));
     if (room.goalReachedWeek === week.date) continue;
     const progress = await goalProgress(db, room, now, week.at);

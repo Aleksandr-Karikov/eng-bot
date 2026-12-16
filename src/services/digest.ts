@@ -1,5 +1,5 @@
 import { wordUsesSince } from "./word-uses";
-import { and, eq, gte } from "drizzle-orm";
+import { and, eq, gte, isNull } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { rooms, words, type Room } from "../db/schema";
 import { localParts, localMoment, previousDate } from "../time";
@@ -92,11 +92,11 @@ export async function weeklyDigest(db: Db, roomId: number, now: Date, timeZone: 
 }
 
 /**
- * Комнаты, которым пора отправить дайджест. **Не помечает** — дата возвращается наружу, и отметку
+ * Комнаты без группы, для которых пора отправить дайджест в личку. **Не помечает** — дата возвращается наружу, и отметку
  * ставит `markDigestSent` уже после успешной доставки.
  *
  * Так же сделано в напоминаниях (`markReminded` после `notifier.dm === true`), и это не формальность:
- * раньше отметка стояла здесь, до отправки, и сбой Telegram (или бота убрали из чата) означал, что
+ * раньше отметка стояла здесь, до отправки, и сбой Telegram означал, что
  * недельный итог не придёт **никогда** — дата уже записана, следующий тик её пропускал. Пустые недели
  * без активности по-прежнему пропускаются: там нечего отправлять.
  */
@@ -105,7 +105,7 @@ export async function collectDigests(
   now: Date,
 ): Promise<Array<{ room: Room; rows: DigestRow[]; duels: DuelScore[]; date: string }>> {
   const result: Array<{ room: Room; rows: DigestRow[]; duels: DuelScore[]; date: string }> = [];
-  for (const room of await db.select().from(rooms)) {
+  for (const room of await db.select().from(rooms).where(isNull(rooms.telegramChatId))) {
     const date = digestDue(room, now);
     if (!date) continue;
     const rows = await weeklyDigest(db, room.id, now, roomTimeZone(room));
@@ -126,7 +126,7 @@ export async function markDigestSent(db: Db, roomId: number, date: string): Prom
  * Поясов два, и они не взаимозаменяемы:
  *
  * - **Пояс комнаты** (`roomTimeZone`) — всё, что принадлежит неделе комнаты: её граница, босс, цель,
- *   монеты комнаты, трофеи, дайджест, слово дня. Неделя у комнаты одна, поэтому она не может зависеть
+ *   монеты комнаты, трофеи, дайджест. Неделя у комнаты одна, поэтому она не может зависеть
  *   от того, где сейчас его участники. Пояс хранится в `rooms.timezone` и заполняется поясом автора.
  * - **Пояс человека** (`users.timezone`) — всё личное и по часам: ежедневное напоминание, «слова снова
  *   появились», личный недельный итог, квоты. Человеку удобно получать сообщения в своём времени, и

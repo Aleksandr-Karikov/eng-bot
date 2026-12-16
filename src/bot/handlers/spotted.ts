@@ -3,7 +3,7 @@ import { findRoomByChat } from "../../services/rooms";
 import { recordWordUses } from "../../services/word-uses";
 import type { BotContext, Deps } from "../context";
 
-/** Кто-то в группе сам употребил слово из словаря комнаты — 👏 и в недельный итог. */
+/** Молча учитываем слова из переписки для личного итога недели. */
 export function registerSpotted(bot: Bot<BotContext>, deps: Deps): void {
   bot.on("message", async (ctx, next) => {
     const m = ctx.message;
@@ -11,9 +11,7 @@ export function registerSpotted(bot: Bot<BotContext>, deps: Deps): void {
     if (m.chat.type !== "private" && text && !text.startsWith("/") && !m.forward_origin) {
       const room = ctx.groupRoom === undefined ? await findRoomByChat(deps.db, m.chat.id) : ctx.groupRoom;
       if (room) {
-        const used = await recordWordUses(deps.db, { roomId: room.id, userId: ctx.user.id, text, now: deps.now() });
-        // В группе могут быть выключены реакции — тогда просто молча считаем.
-        if (used.length) await ctx.react("👏").catch((err) => console.error("Reaction failed", m.chat.id, err));
+        await recordWordUses(deps.db, { roomId: room.id, userId: ctx.user.id, text, now: deps.now() });
       }
     }
     await next();

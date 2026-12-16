@@ -1,8 +1,7 @@
 import type { MiddlewareFn } from "grammy";
 import { ensurePersonalRoom, findRoomByChat, isMember, joinRoom } from "../services/rooms";
 import { getUser, updateUser, upsertUser } from "../services/users";
-import { HTML, type BotContext, type Deps } from "./context";
-import { esc } from "./texts";
+import type { BotContext, Deps } from "./context";
 
 /** Регистрирует пользователя, отмечает возможность писать в личку и добавляет в комнату привязанной группы. */
 export function userMiddleware(deps: Deps): MiddlewareFn<BotContext> {
@@ -32,13 +31,6 @@ export function userMiddleware(deps: Deps): MiddlewareFn<BotContext> {
       ctx.groupRoom = room ?? null;
       if (room && !(await isMember(deps.db, room.id, user.id))) {
         await joinRoom(deps.db, { roomId: room.id, userId: user.id, now: deps.now(), makeCurrent: false });
-      }
-      if (room && !user.canDm && !user.groupHintSent) {
-        await ctx.reply(
-          `${esc(user.firstName)}, чтобы получать новые слова и напоминания, открой https://t.me/${deps.botUsername} и нажми Start`,
-          HTML,
-        );
-        ctx.user = await updateUser(deps.db, user.id, { groupHintSent: true });
       }
     }
     // Язык апдейта больше не вычисляется: он один — английский (E23). Контекст `AsyncLocalStorage`

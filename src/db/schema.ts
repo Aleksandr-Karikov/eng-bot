@@ -115,7 +115,7 @@ export const rooms = sqliteTable("rooms", {
   telegramChatId: integer("telegram_chat_id").unique(),
   /** Локальная дата (по поясу дайджеста) последнего еженедельного дайджеста. */
   lastDigestDate: text("last_digest_date"),
-  /** Локальная дата последнего «слова дня» в группе. */
+  /** Историческая дата последнего «слова дня». Рассылка отключена. */
   lastWordOfDayDate: text("last_word_of_day_date"),
   /** Цель комнаты на неделю в HP: HP босса и цель — одно число. 0 — общая цель `DEFAULT_GOAL_HP` (100). */
   weeklyGoal: integer("weekly_goal").notNull().default(0),
@@ -130,7 +130,7 @@ export const rooms = sqliteTable("rooms", {
    */
   trophiesWeek: text("trophies_week"),
   /**
-   * Часовой пояс комнаты — по нему считаются границы недели (босс, цель, монеты, трофеи, дайджест) и слово дня.
+   * Часовой пояс комнаты — по нему считаются границы недели (босс, цель, монеты, трофеи, дайджест).
    *
    * Хранится в комнате, а не читается у создателя каждый раз: человек может сменить пояс, выйти из комнаты
    * или удалить аккаунт, а неделя должна остаться там же, где была. Заполняется поясом автора при создании.
@@ -215,7 +215,7 @@ export const words = sqliteTable(
     grammarAskedAt: integer("grammar_asked_at", { mode: "timestamp_ms" }),
     /** Telegram file_id картинки-ассоциации (по запоминалке). */
     imageFileId: text("image_file_id"),
-    /** Когда слово было «словом дня» — чтобы не повторять его месяц. */
+    /** Историческая отметка участия в «слове дня». */
     featuredAt: integer("featured_at", { mode: "timestamp_ms" }),
     createdAt: createdAt(),
   },

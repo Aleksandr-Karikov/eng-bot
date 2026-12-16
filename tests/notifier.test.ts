@@ -34,9 +34,11 @@ describe("Notifier", () => {
     expect((await getUser(db, user.id))?.canDm).toBe(false);
   });
 
-  it("does not throw when a group send fails", async () => {
+  it("does not throw or disable DMs on a temporary delivery error", async () => {
     const db = testDb();
-    const notifier = new Notifier(fakeApi({ error_code: 400 }).api, db);
-    expect(await notifier.group(-100, "hi")).toBe(false);
+    const user = await updateUser(db, (await makeUser(db, 7)).id, { canDm: true });
+    const notifier = new Notifier(fakeApi({ error_code: 500 }).api, db);
+    expect(await notifier.dm(user, "hi")).toBe(false);
+    expect((await getUser(db, user.id))?.canDm).toBe(true);
   });
 });

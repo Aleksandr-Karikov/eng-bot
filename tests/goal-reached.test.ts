@@ -50,7 +50,7 @@ describe("победа в чате: добивающий удар и фильт�
     expect(withBlow).toContain("босс повержен");
   });
 
-  it("в личку не пишет тому, кто выключил режим, а в группу — пишет всем", async () => {
+  it("пишет в личку игрокам без привязанной группы, а групповые поздравления отключены", async () => {
     const { h } = await roomWithWin();
     // Группы нет: значит доставка идёт в личку — и только тем, у кого режим включён.
     const notifier = fakeNotifier();
@@ -58,13 +58,12 @@ describe("победа в чате: добивающий удар и фильт�
     expect(notifier.dms.map((d) => d.to)).toEqual(["Alice"]);
     expect(notifier.dms[0]?.text).toContain("Добил(а)");
 
-    // А в привязанную группу сообщение уходит целиком: там читают и те, кто не играет.
+    // С привязанной группой нет ни публикации, ни замены её на личную рассылку.
     const second = await roomWithWin();
     await linkGroup(second.h.db, second.room.id, -100);
     const withGroup = fakeNotifier();
     await sendGoalsReached({ db: second.h.db, notifier: withGroup, now: () => nsk("2026-10-27T10:00") });
-    expect(withGroup.groups).toHaveLength(1);
-    expect(withGroup.groups[0]?.text).toContain("Добил(а)");
+    expect(withGroup.groups).toEqual([]);
     expect(withGroup.dms).toEqual([]);
   });
 
