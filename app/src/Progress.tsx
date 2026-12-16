@@ -2,6 +2,7 @@ import { Button, Cell, Chip, List, Placeholder, Progress as Bar, Section, Select
 import { useEffect, useState } from "react";
 import { getFriendProgress, getProgress, setProgressSharing, type FriendProgress, type Progress } from "./api";
 import { useBackButton } from "./telegram";
+import { RecallResults } from "./Recall";
 import { LessonButton } from "./LessonButton";
 
 const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -53,6 +54,7 @@ export function ProgressScreen({ onExit }: { onExit: () => void }) {
       )}
       {friendId ? <FriendDashboard key={friendId} id={friendId} /> : (
         <>
+          {data.recall && <RecallResults summary={data.recall} />}
           <ActivityCharts days={data.activity} practice={data.practice} />
           <PersonalOverview data={data} />
         </>

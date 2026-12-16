@@ -18,6 +18,7 @@ import { recordDrillAnswer } from "../../services/mistakes";
 import { storedCollocations } from "../../services/collocations";
 import { isHard, leechMoment } from "../../services/hard-words";
 import { answerCard, countDueSplit, extraQueue, getDueItemByCard, markKnown, nextDue, nextReviewAt, undoAnswer } from "../../services/review";
+import { recallChallenges, recallSummary } from "../../services/recall-records";
 import { personalStats } from "../../services/stats";
 import { bossEnabled, bossOf } from "../../services/boss";
 import { damageBalanceDeci } from "../../services/combat-ledger";
@@ -51,6 +52,8 @@ import {
   clozeText,
   clozeUnknownText,
   doneText,
+  recallPromptText,
+  recallResultText,
   draftText,
   LEARNING_FULL_TEXT,
   learningLimitNotice,
@@ -325,6 +328,10 @@ async function showNext(ctx: BotContext, deps: Deps, mode: PresentMode, retry?: 
     } else {
       const view = cardView(ctx.user);
       text = stage === "ru_en" ? reverseCardText(word, view) : cardText(word, view);
+      if (card.reps > 0 && ctx.chat?.type === "private") {
+        const challenge = (await recallChallenges(deps.db, ctx.user.id, deps.now(), [card.id])).get(card.id);
+        if (challenge) text = `${recallPromptText(challenge)}\n\n${text}`;
+      }
       if (forced?.extra) text = `📚 <b>Сверх плана</b>\n\n${text}`;
       // Готовая картинка-ассоциация помогает вспомнить — показываем её сразу, текст карточки идёт подписью.
       if (view.picture && text.length <= CAPTION_LIMIT) {
@@ -346,6 +353,10 @@ async function showNext(ctx: BotContext, deps: Deps, mode: PresentMode, retry?: 
     ]);
     // Пустой словарь — не «всё повторил»: новичку надо предложить набор, а не «появятся сами».
     text = doneText(sessionCountsOf(deps).get(ctx.user.id) ?? 0, next, ctx.user.timezone, total === 0);
+    if (total && ctx.chat?.type === "private") {
+      const summary = await recallSummary(deps.db, ctx.user, now);
+      if (summary) text += recallResultText(summary);
+    }
     const notice = learningLimitNotice(due, ctx.user);
     if (notice) text += `\n\n📚 ${notice}\nИзменить количество можно в /settings.`;
     // 🐉 Под итогом занятия виден запас энергии и состояние босса.

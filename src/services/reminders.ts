@@ -2,7 +2,8 @@ import { and, desc, eq, gte, isNotNull } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { reviewLogs, users, type User } from "../db/schema";
 import { localParts } from "../time";
-import { countDueSplit } from "./review";
+import { recallChallenges, type RecallChallenge } from "./recall-records";
+import { countDueSplit, dueQueue, QUEUE_SIZE } from "./review";
 import { listMembers, listUserRooms } from "./rooms";
 import { nearWeekEnd, roomWeekMoment } from "./digest";
 import { updateUser } from "./users";
@@ -19,6 +20,7 @@ export interface Reminder {
   due: { review: number; fresh: number; waiting: number };
   /** Самый активный сегодня участник комнат пользователя — для мотивашки. */
   friend?: FriendToday;
+  challenge?: RecallChallenge;
   /** Локальная дата пользователя — её нужно пометить через markReminded после успешной отправки. */
   date: string;
   /**
@@ -43,8 +45,11 @@ export async function collectReminders(db: Db, now: Date): Promise<Reminder[]> {
     if (time < user.reminderTime || user.lastReminderDate === date) continue;
     const due = await countDueSplit(db, user.id, now);
     if (due.review + due.fresh > 0) {
+      const batch = due.review ? await dueQueue(db, user.id, now, Math.min(QUEUE_SIZE, due.review)) : [];
+      const opportunities = await recallChallenges(db, user.id, now, batch.map(({ card }) => card.id));
+      const challenge = [...opportunities.values()].sort((a, b) => b.days - a.days)[0];
       reminders.push({
-        user, due, date, friend: await friendToday(db, user, date, now),
+        user, due, date, challenge, friend: await friendToday(db, user, date, now),
         lastChance: await lastChanceFor(db, user, now),
       });
     } else await markReminded(db, user.id, date);

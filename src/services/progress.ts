@@ -6,6 +6,7 @@ import { goalProgress, KNOW_STAGE, type GoalProgress } from "./goals";
 import { RESOLVE_STREAK, resolvedTopics } from "./mistakes";
 import { personalStats, type PersonalStats } from "./stats";
 import { learningSelection, reviewableCards } from "./learning";
+import { recallSummary, type RecallSummary } from "./recall-records";
 import { phraseRecallStats } from "./phrase-recall";
 
 /** Сколько дней показывать в календаре занятий (12 недель) и вперёд в прогнозе. */
@@ -30,6 +31,7 @@ export interface ProgressDashboard {
 
 export interface ProgressReport extends ProgressDashboard {
   stats: PersonalStats;
+  recall?: RecallSummary;
   activeLearning: number;
   practice: Array<{ date: string; explained: number; grammar: number }>;
   phraseRecall: Awaited<ReturnType<typeof phraseRecallStats>>;
@@ -138,6 +140,7 @@ export async function progressReport(db: Db, user: User, room: Room | undefined,
   return {
     ...dashboard,
     practice,
+    recall: await recallSummary(db, user, now),
     phraseRecall: await phraseRecallStats(db, user.id),
     stats: await personalStats(db, user, now),
     activeLearning: active.length,

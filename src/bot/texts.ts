@@ -1,4 +1,5 @@
 import { EN, langForms } from "../lang";
+import type { RecallChallenge, RecallSummary } from "../services/recall-records";
 import { termPattern } from "../services/word-uses";
 import type { ClozeSentence, Story, User, Word } from "../db/schema";
 import type { Collocations, DialogueScene, DrillQuestion, Judgement, LeechHelp, SayAnswer, SentenceReview, TalkReview, TranslationReview } from "../llm/tutor";
@@ -222,6 +223,7 @@ export function reminderText(
   due: number | { review: number; fresh: number; waiting?: number },
   friend?: { name: string; reviews: number },
   lastChance?: { roomName: string; hours: number },
+  challenge?: RecallChallenge,
 ): string {
   const { review, fresh, waiting } = typeof due === "number" ? { review: due, fresh: 0, waiting: 0 } : due;
   const waits = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? "ждёт" : "ждут");
@@ -231,13 +233,31 @@ export function reminderText(
     : `🆕 ${newWords} ${waits(fresh)} знакомства`;
   // Очередь — отдельной строкой и только когда она есть: это запас, а не долг.
   const queue = waiting ? `\n📚 Ещё ${waiting} ${plural(waiting, "новое слово ждёт", "новых слова ждут", "новых слов ждут")} своей очереди.` : "";
-  const withFriend = friend ? `${base} · ${esc(friend.name)} сегодня уже повторил(а) ${friend.reviews} 🔥` : base;
+  const prompt = challenge ? recallPromptText(challenge) + "\n\n" : "";
+  const withFriend = prompt + (friend ? `${base} · ${esc(friend.name)} сегодня уже повторил(а) ${friend.reviews} 🔥` : base);
   if (!lastChance) return withFriend + queue;
   // Часы в поясе КОМНАТЫ: неделя кончается у неё, а не у человека.
   const left = lastChance.hours <= 1
     ? "меньше часа"
     : `${lastChance.hours} ${plural(lastChance.hours, "час", "часа", "часов")}`;
   return `${withFriend}\n\n⏳ До конца недели в «${esc(lastChance.roomName)}» — ${left}. Успей добить босса.${queue}`;
+}
+
+function dayCount(days: number) {
+  return `${days} ${plural(days, "день", "дня", "дней")}`;
+}
+
+export function recallPromptText(challenge: RecallChallenge): string {
+  const before = challenge.previous ? ` Твой рекорд для него — ${dayCount(challenge.previous)}.` : "";
+  return `🧠 <b>Вспомнишь слово спустя ${dayCount(challenge.days)}?</b>${before}`;
+}
+
+export function recallResultText(summary: RecallSummary): string {
+  const best = summary.highlights[0];
+  if (!best) return "";
+  const term = best.term.length > 80 ? best.term.slice(0, 79) + "…" : best.term;
+  const before = best.previous ? ` Прежний рекорд — ${dayCount(best.previous)}.` : "";
+  return `\n\n🧠 Личных рекордов сегодня: ${summary.today}.\n<b>${esc(term)}</b> — вспомнил спустя ${dayCount(best.days)}.${before}`;
 }
 
 export function dueNoticeText(n: number): string {

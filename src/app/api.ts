@@ -26,8 +26,9 @@ import { pickStage, reviewStages } from "../services/exercises";
 import { listCloze, pickCloze } from "../services/cloze";
 import { recordDrillAnswer } from "../services/mistakes";
 import { KNOW_STAGE } from "../services/goals";
-import { recordAnswer, countDueSplit, dueQueue, extraQueue, getDueItemByCard, nextReviewAt, type StudyScope } from "../services/review";
+import { recordAnswer, countDueSplit, dueQueue, extraQueue, getDueItemByCard, nextReviewAt, QUEUE_SIZE, type StudyScope } from "../services/review";
 import { practiceQueue } from "../services/practice";
+import { recallChallenges, type RecallChallenge } from "../services/recall-records";
 import { weakDirections } from "../services/weak-direction";
 import { ensurePersonalRoom, getRoom } from "../services/rooms";
 import { getUserByTelegramId } from "../services/users";
@@ -36,8 +37,6 @@ import type { Answer } from "../srs/srs";
 import { localParts } from "../time";
 import { CHOICE_INDEX, scheduleExercises } from "./exercise-mix";
 
-/** Сколько карточек отдавать за раз: приложение показывает их без ожидания, ответы шлёт в фоне. */
-const QUEUE_SIZE = 20;
 const AUDIO_DIR = resolve("data/audio");
 
 /** Вопрос с вариантами и разбор: пропуск в предложении, верный ответ уже подставлен (filled) — без повтора на стыке. */
@@ -58,6 +57,7 @@ export interface AppCard {
   reps: number;
   isNew: boolean;
   needsDecision?: true;
+  challenge?: RecallChallenge;
   /** EN → RU, RU → EN, сочетания, пропуск по смыслу, диктант или реплика в диалоге. */
   stage: "en_ru" | "ru_en" | "collocation" | "cloze" | "listen" | "sentence";
   /** Для «вставь по смыслу»: предложение с пропуском и перевод (ответ — только после проверки). */
@@ -198,6 +198,8 @@ export async function appQueue(deps: Deps, user: User, mode: QueueMode = "all", 
   const weak: Awaited<ReturnType<typeof weakDirections>> = practice
     ? new Map<number, "en_ru" | "ru_en">()
     : await weakDirections(deps.db, items.map(({ card }) => card.id));
+  const challenges = await recallChallenges(deps.db, user.id, deps.now(),
+    practice ? [] : items.filter(({ card }) => card.state !== State.New).map(({ card }) => card.id));
   const modes = {
     en_ru: user.modeEnRu,
     ru_en: user.modeRuEn,
@@ -270,6 +272,7 @@ export async function appQueue(deps: Deps, user: User, mode: QueueMode = "all", 
       quiz: stage === "collocation" && collocations?.quiz ? { ...quizOf(collocations.quiz), items: collocations.items } : undefined,
       cloze: cloze ? { id: cloze.id, sentence: cloze.sentence, translation: cloze.translation } : undefined,
       cardId: card.id,
+      challenge: challenges.get(card.id),
       reps: card.reps,
       isNew,
       ...(needsDecision ? { needsDecision: true } : {}),

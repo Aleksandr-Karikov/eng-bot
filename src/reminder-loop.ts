@@ -24,9 +24,16 @@ export interface ReminderDeps {
 /** Отправляет напоминания тем, кому пора. Возвращает число доставленных. */
 export async function sendReminders(deps: ReminderDeps): Promise<number> {
   let sent = 0;
-  for (const { user, due, date, friend, lastChance } of await collectReminders(deps.db, deps.now())) {
+  for (const { user, due, date, friend, lastChance, challenge } of await collectReminders(deps.db, deps.now())) {
     try {
-      if (await deps.notifier.dm(user, reminderText(due, friend, lastChance), { ...HTML, reply_markup: learnKeyboard() })) {
+      const keyboard = learnKeyboard();
+      if (challenge && deps.appUrl && URL.canParse(deps.appUrl)) {
+        const url = new URL(deps.appUrl);
+        if (url.pathname === "/app") url.pathname = "/app/";
+        url.searchParams.set("tab", "reviews");
+        if (url.protocol === "https:") keyboard.row().webApp("Проверить себя в карточках", url.href);
+      }
+      if (await deps.notifier.dm(user, reminderText(due, friend, lastChance, challenge), { ...HTML, reply_markup: keyboard })) {
         await markReminded(deps.db, user.id, date);
         // Ежедневное напоминание тоже считается уведомлением, чтобы «слова появились» не пришло следом.
         await markDueNotice(deps.db, user.id, deps.now());

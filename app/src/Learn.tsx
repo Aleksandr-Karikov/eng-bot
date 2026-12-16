@@ -1,3 +1,5 @@
+import type { RecallSummary } from "../../src/services/recall-records";
+import { RecallPrompt, RecallResults } from "./Recall";
 import { CorrectionForm } from "./CorrectionForm";
 import { cardAudioPath, preloadAudio } from "./sound";
 import { setStudyLanguage, studyLanguage } from "./language";
@@ -51,7 +53,9 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
   const [correcting, setCorrecting] = useState<Card["word"]>();
   const [me, setMe] = useState<Me>();
   const [queue, setQueue] = useState<QueueItem[]>([]);
-  const [mode, setMode] = useState<QueueMode>(savedMode);
+  const [mode, setMode] = useState<QueueMode>(() =>
+    new URLSearchParams(window.location.search).get("tab") === "reviews" ? "reviews" : savedMode());
+  const [recall, setRecall] = useState<RecallSummary>();
   const [done, setDone] = useState(0);
   const [sessionEnergy, setSessionEnergy] = useState(0);
   const [dialogueVersion, setDialogueVersion] = useState(0);
@@ -86,11 +90,12 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
       // Сначала дождаться отправленных оценок: иначе сервер вернёт только что пройденную карточку
       // ещё раз, со старым состоянием, — и ответ на неё получит «Уже учтено».
       await Promise.allSettled([...pending.current]);
-      const [info, cards] = await Promise.all([getMe(), getQueue(mode, extra)]);
+      const [info, batch] = await Promise.all([getMe(), getQueue(mode, extra)]);
       if (version !== loadVersion.current) return;
       setStudyLanguage(info.language);
       setMe(info);
-      setQueue(cards);
+      setQueue(batch.cards);
+      setRecall(batch.recall);
       setError(undefined);
     } catch (err) {
       if (version === loadVersion.current) setError(err instanceof Error ? err.message : String(err));
@@ -373,7 +378,7 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
             <Spinner size="l" />
           </div>
         ) : (
-          <Done done={done} energy={sessionEnergy} me={me} mode={mode}
+          <Done recall={recall} done={done} energy={sessionEnergy} me={me} mode={mode}
             onSets={onSets} onContinue={() => {
               if (mode === "hard") setDone(0);
               void load();
@@ -392,6 +397,7 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
       {mode === "hard" && <Text className="hint practice-note">Ответы не идут в зачёт</Text>}
       {card.kind === "card" && card.extra && <Text className="hint practice-note">Сверх плана · ответы засчитываются</Text>}
       <Progress value={total ? (done / total) * 100 : 0} />
+      {card.kind === "card" && card.challenge && <RecallPrompt challenge={card.challenge} />}
       {card.kind === "drill" ? (
         <ChoiceCard
           key={card.id}
@@ -483,9 +489,10 @@ function CollocationReview({ phrase, translation }: { phrase: string; translatio
  *   Ему нельзя говорить «жди»: ждать нечего, слов нет вовсе. Вместо этого один тап до готового
  *   набора A1.
  */
-function Done({ done, energy, me, mode, onSets, onContinue, onMode, onExtra, onSettings, onBoss, onLearning, onDaily }: {
+function Done({ done, energy, recall, me, mode, onSets, onContinue, onMode, onExtra, onSettings, onBoss, onLearning, onDaily }: {
   done: number;
   energy: number;
+  recall?: RecallSummary;
   me?: Me;
   mode: QueueMode;
   onSets: (setId?: number) => void;
@@ -559,6 +566,7 @@ function Done({ done, energy, me, mode, onSets, onContinue, onMode, onExtra, onS
       </>}
       action={
         <div className="actions learn-result-actions">
+          {recall && recall.today > 0 && <RecallResults summary={recall} />}
           {continuation && <Button size="l" stretched onClick={continuation.run}>{continuation.label}</Button>}
           {showExtra && <Button size="l" mode={continuation ? "bezeled" : "filled"} stretched onClick={onExtra}>{extraLabel}</Button>}
           <Button size="l" mode={continuation || showExtra ? "bezeled" : "filled"} stretched onClick={onLearning}>Открыть «Учу»</Button>

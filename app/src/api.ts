@@ -1,3 +1,4 @@
+import type { RecallChallenge, RecallSummary } from "../../src/services/recall-records";
 import type { StudyLanguage } from "./language";
 import type { assessmentItems, AssessmentResult } from "../../src/app/assessment";
 import { retryServerDown } from "./retry";
@@ -30,6 +31,7 @@ export interface Card {
   reps: number;
   isNew: boolean;
   needsDecision?: true;
+  challenge?: RecallChallenge;
   stage: "en_ru" | "ru_en" | "collocation" | "cloze" | "listen" | "sentence";
   /** Для «вставь по смыслу»: предложение с пропуском и перевод. */
   cloze?: { id: number; sentence: string; translation: string };
@@ -187,7 +189,7 @@ export interface DrillProgress {
 export type QueueMode = "all" | "reviews" | "fresh" | "hard";
 
 export const getQueue = (mode: QueueMode = "all", extra = false) =>
-  call<{ cards: QueueItem[] }>(`/api/queue?mode=${mode}${extra ? "&extra=1" : ""}`).then((r) => r.cards);
+  call<{ cards: QueueItem[]; recall?: RecallSummary }>(`/api/queue?mode=${mode}${extra ? "&extra=1" : ""}`);
 export const sendDrillAnswer = (item: DrillItem, correct: boolean) =>
   post<{ progress: DrillProgress | null }>("/api/drill", { category: item.category, correct }).then((r) => r.progress);
 export const sendAnswer = (card: Card, answer: CardAnswer) =>

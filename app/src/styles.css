@@ -1071,3 +1071,59 @@ body {
   background: var(--tg-theme-bg-color, transparent);
 }
 .keyboard-open .cloze-gaps { line-height: 1.8; font-size: 17px; }
+
+/* Рекорды повторения — одна и та же сводка в итоге и личном прогрессе. */
+.recall-prompt, .recall-results {
+  --recall-accent: var(--tg-theme-accent-text-color, var(--tgui--link_color, #2481cc));
+  color: var(--tg-theme-text-color, var(--tgui--text_color));
+  font-size: 14px;
+  line-height: 1.35;
+}
+.recall-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 2px 12px;
+  color: var(--recall-accent);
+}
+.recall-prompt span, .recall-results p, .recall-milestones span, .recall-word strong span {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--tg-theme-subtitle-text-color, color-mix(in srgb, var(--tg-theme-text-color, var(--tgui--text_color)) 72%, transparent));
+}
+.recall-results {
+  text-align: left;
+  background: var(--tg-theme-section-bg-color, var(--tgui--bg_color, #fff));
+  padding: 14px;
+  border-radius: 16px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.progress-list .recall-results { margin: 8px 16px; }
+.recall-results h2 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+.recall-word { display: flex; justify-content: space-between; gap: 8px; padding-block: 3px; }
+.recall-word > span { min-width: 0; overflow-wrap: anywhere; }
+.recall-word strong { white-space: nowrap; color: var(--recall-accent); font-variant-numeric: tabular-nums; }
+.recall-word + h2 { margin-top: 14px; }
+.recall-milestones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.recall-milestones div {
+  padding: 8px 2px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--recall-accent) 8%, transparent);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.recall-milestones span, .recall-milestones b { display: block; font-size: 12px; }
+.recall-milestones strong { font-size: 21px; font-variant-numeric: tabular-nums; }
+.recall-milestones b { color: var(--recall-accent); font-weight: 600; }
+.recall-results p { margin: 8px 0 0; }
+/* Над итогом есть свободное место между режимами и заголовком. Оставляем
+   последнюю награду здесь, чтобы она не закрывала рекорды и кнопки. */
+.learn-status:has(.recall-results) .damage-bursts {
+  position: relative;
+  inset: auto;
+  height: 0;
+  transform-origin: top right;
+  transform: translateY(20px) scale(.45);
+}

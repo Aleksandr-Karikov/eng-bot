@@ -12,6 +12,7 @@ import { claimDailyTask, dailyTasks } from "../services/study-activities";
 import { proxy } from "hono/proxy";
 import type { Deps } from "../bot/context";
 import type { User } from "../db/schema";
+import { recallSummary } from "../services/recall-records";
 import { undoAnswer } from "../services/review";
 import { takeLearningWord } from "../services/learning";
 import { adoptDeviceTimeZone, updateUser } from "../services/users";
@@ -104,8 +105,12 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
     return c.json({ ok: true });
   });
   app.get("/api/queue", async (c) => {
+    c.header("Cache-Control", "no-store");
     const mode = QUEUE_MODES.find((m) => m === c.req.query("mode")) ?? "all";
-    return c.json({ ok: true, cards: await appQueue(deps, c.get("user"), mode, c.req.query("extra") === "1") });
+    const user = c.get("user");
+    const cards = await appQueue(deps, user, mode, c.req.query("extra") === "1");
+    const recall = !cards.length && mode !== "hard" ? await recallSummary(deps.db, user, deps.now()) : undefined;
+    return c.json({ ok: true, cards, recall });
   });
   app.post("/api/answer", async (c) => {
     const r = await appAnswer(deps, c.get("user"), await readBody(c));

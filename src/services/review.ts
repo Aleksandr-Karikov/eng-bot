@@ -21,6 +21,8 @@ export interface DueItem {
   word: Word;
 }
 
+/** Размер пачки Mini App. Из этой же пачки выбираем повод для напоминания. */
+export const QUEUE_SIZE = 20;
 export const LEARN_AHEAD_MS = 20 * 60_000;
 
 /**
