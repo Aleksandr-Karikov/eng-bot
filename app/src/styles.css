@@ -1120,6 +1120,7 @@ body {
 .recall-results p { margin: 8px 0 0; }
 /* Над итогом есть свободное место между режимами и заголовком. Оставляем
    последнюю награду здесь, чтобы она не закрывала рекорды и кнопки. */
+.screen:has(.quick-recall) .damage-bursts,
 .learn-status:has(.recall-results) .damage-bursts {
   position: relative;
   inset: auto;
@@ -1127,3 +1128,20 @@ body {
   transform-origin: top right;
   transform: translateY(20px) scale(.45);
 }
+
+.quick-recall .card { cursor: auto; gap: 20px; overflow-wrap: anywhere; }
+.quick-label { color: var(--tg-theme-accent-text-color, #2481cc); font-size: 14px; font-weight: 600; }
+.quick-focus { display: grid; gap: 8px; margin-block: auto; text-align: center; }
+.quick-focus strong { font-size: clamp(24px, 7vw, 32px); line-height: 1.15; }
+.quick-focus .answer { font-size: 19px; }
+.quick-cue {
+  background: var(--tg-theme-secondary-bg-color, #f1f1f4);
+  padding: 16px; border-radius: 16px; display: grid; gap: 8px; line-height: 1.45;
+}
+.quick-cue b { font-size: 14px; }
+.quick-cue button { justify-self: start; }
+.quick-recall .hint { font-size: 14px; line-height: 1.4; }
+.quick-focus .gap-input { width: 100%; max-width: 100%; box-sizing: border-box; margin: 8px 0 0; padding: 12px 4px; font-size: 16px; }
+.quick-recall.keyboard-open .card { gap: 8px; }
+.quick-recall .actions .row > button { flex: 1; min-width: 0; }
+.quick-focus .gap-input::placeholder { color: var(--tg-theme-hint-color, #707780); opacity: 1; }

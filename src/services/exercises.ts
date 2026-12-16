@@ -1,5 +1,8 @@
 import { State } from "ts-fsrs";
 import { ANSWERS_SEP, answersOf } from "./cloze";
+import { normalizeAnswer } from "./normalize-answer";
+
+export { normalizeAnswer };
 
 /** Виды упражнений: EN → RU, RU → EN, вставь по смыслу, своё предложение, диктант, сочетания. */
 export const STAGES = ["en_ru", "ru_en", "cloze", "sentence", "listen", "collocation"] as const;
@@ -62,16 +65,6 @@ export function gradeDictation(answer: string, term: string): "exact" | "close" 
   if (a === t) return "exact";
   const allowed = t.length >= 12 ? 2 : t.length >= 5 ? 1 : 0;
   return a !== "" && editDistance(a, t) <= allowed ? "close" : "wrong";
-}
-
-export function normalizeAnswer(s: string): string {
-  return s
-    .replace(/[’‘`]/g, "'")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[.,!?;:…]+$/u, "")
-    .trim();
 }
 
 /**

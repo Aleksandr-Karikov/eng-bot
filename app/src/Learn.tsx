@@ -1,4 +1,6 @@
 import type { RecallSummary } from "../../src/services/recall-records";
+import { QuickRecall } from "./QuickRecall";
+import { hasRepeat, nextRecall, scheduleRecall, startRecall, type QuickStep } from "./recallPractice";
 import { RecallPrompt, RecallResults } from "./Recall";
 import { CorrectionForm } from "./CorrectionForm";
 import { cardAudioPath, preloadAudio } from "./sound";
@@ -73,7 +75,7 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   /** Отвеченные карточки (последняя — в конце) и их запросы: отмена ждёт, пока ответ дойдёт до сервера. */
-  const [history, setHistory] = useState<Array<{ card: Card; sent: Promise<AnswerResult | undefined>; dropped?: boolean }>>([]);
+  const [history, setHistory] = useState<Array<{ card: Card; sent: Promise<AnswerResult | undefined>; dropped?: boolean; step?: QuickStep }>>([]);
 
   /** Оценки, которые ещё летят на сервер. */
   const pending = useRef(new Set<Promise<unknown>>());
@@ -95,6 +97,9 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
       setStudyLanguage(info.language);
       setMe(info);
       setQueue(batch.cards);
+      // Иногда FSRS уже вернул это слово. Штатный повтор заменяет вторую проверку.
+      setHistory((h) => h.map((entry) => entry.step?.kind === "check" && hasRepeat(entry.card, batch.cards)
+        ? { ...entry, step: undefined } : entry));
       setRecall(batch.recall);
       setError(undefined);
     } catch (err) {
@@ -192,7 +197,7 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
     pending.current.add(sent);
     void sent.finally(() => pending.current.delete(sent));
     // Вне зачёта отменять нечего — ответ и так не записан.
-    if (!card.practice) setHistory((h) => [...h, { card, sent, dropped: value === "drop" }].slice(-UNDO_DEPTH));
+    if (!card.practice) setHistory((h) => [...h, { card, sent, dropped: value === "drop", step: startRecall(card, value) }].slice(-UNDO_DEPTH));
     return sent;
   }, [showEnergy]);
 
@@ -257,6 +262,13 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
   }, [history, load, showEnergy]);
 
   const card = queue[0];
+  const upcoming = nextRecall(history, done, card?.kind === "card" ? card : undefined, !card && !loading && !error);
+  const practice = upcoming?.step?.kind === "check" && (loading || error) ? undefined : upcoming;
+  const finishPractice = (cue?: number) => {
+    const step = practice && cue !== undefined
+      ? scheduleRecall(practice.card, done, cue, queue) : undefined;
+    setHistory((h) => h.map((entry) => entry === practice ? { ...entry, step } : entry));
+  };
   const session = sessionVersion.current;
   const typedRated = (card: Card, energy: number) => {
     if (session !== sessionVersion.current) return;
@@ -304,7 +316,7 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
             <IconUndo size={18} />
           </button>
         )}
-        {card?.kind === "card" && (
+        {!practice && card?.kind === "card" && (
           <button className="corner-button" aria-label="Исправить слово с ИИ" onClick={() => setCorrecting(card.word)}>
             <IconPencil size={18} />
           </button>
@@ -362,6 +374,17 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
         }
       }} />
     </>
+  );
+
+  if (practice?.step && me) return (
+    <div className="screen">
+      {header}
+      {modes}
+      {damageEffect}
+      <Progress value={total ? (done / total) * 100 : 0} />
+      <QuickRecall key={`${practice.card.cardId}-${practice.step.kind}`} card={practice.card}
+        view={me.view} step={practice.step} onFinish={finishPractice} />
+    </div>
   );
 
   if (error || (loading && !card) || !card) {

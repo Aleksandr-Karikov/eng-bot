@@ -58,6 +58,8 @@ export interface AppCard {
   isNew: boolean;
   needsDecision?: true;
   challenge?: RecallChallenge;
+  /** Направление короткой самопроверки после свайпа. */
+  quickRecall?: "ru_en" | "en_ru";
   /** EN → RU, RU → EN, сочетания, пропуск по смыслу, диктант или реплика в диалоге. */
   stage: "en_ru" | "ru_en" | "collocation" | "cloze" | "listen" | "sentence";
   /** Для «вставь по смыслу»: предложение с пропуском и перевод (ответ — только после проверки). */
@@ -273,6 +275,9 @@ export async function appQueue(deps: Deps, user: User, mode: QueueMode = "all", 
       cloze: cloze ? { id: cloze.id, sentence: cloze.sentence, translation: cloze.translation } : undefined,
       cardId: card.id,
       challenge: challenges.get(card.id),
+      // На знакомстве пробуем воспроизвести слово. После ошибки тренируем именно забытое направление.
+      quickRecall: practice || extra || !mixed || (stage !== "en_ru" && stage !== "ru_en") ? undefined
+        : isNew && modes.ru_en && word.usefulness !== 1 ? "ru_en" : stage,
       reps: card.reps,
       isNew,
       ...(needsDecision ? { needsDecision: true } : {}),

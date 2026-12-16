@@ -32,6 +32,8 @@ export interface Card {
   isNew: boolean;
   needsDecision?: true;
   challenge?: RecallChallenge;
+  /** Направление короткой самопроверки после свайпа. */
+  quickRecall?: "ru_en" | "en_ru";
   stage: "en_ru" | "ru_en" | "collocation" | "cloze" | "listen" | "sentence";
   /** Для «вставь по смыслу»: предложение с пропуском и перевод. */
   cloze?: { id: number; sentence: string; translation: string };
