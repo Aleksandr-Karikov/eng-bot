@@ -375,8 +375,8 @@ export const getWordGuessFeedback = (id: string, index: number) =>
   post<{ feedback: WordGuessFeedback }>("/api/word-guess/feedback", { id, index }).then(({ feedback }) => feedback);
 type AppTranslationResponse = { exercise: AppTranslation | null };
 export const getAppTranslation = () => call<AppTranslationResponse>("/api/translate");
-export const startAppTranslation = (direction: TranslationDirection, previousId?: string) =>
-  post<AppTranslationResponse>("/api/translate", { direction, previousId });
+export const startAppTranslation = (direction: TranslationDirection, previousId?: string, lesson?: "start" | "continue") =>
+  post<AppTranslationResponse>("/api/translate", { direction, previousId, lesson });
 export const answerAppTranslation = (id: string, answer: string, skip = false) =>
   post<AppTranslationResponse>("/api/translate/answer", { id, answer, skip });
 export const getDailyTasks = () => call<DailyTasksState>("/api/daily-tasks");

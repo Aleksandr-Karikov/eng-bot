@@ -1145,3 +1145,10 @@ body {
 .quick-recall.keyboard-open .card { gap: 8px; }
 .quick-recall .actions .row > button { flex: 1; min-width: 0; }
 .quick-focus .gap-input::placeholder { color: var(--tg-theme-hint-color, #707780); opacity: 1; }
+
+.translate-screen { padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+.lesson-progress { display: grid; gap: 6px; }
+.lesson-progress progress { width: 100%; height: 6px; accent-color: var(--tg-theme-button-color, #2481cc); }
+.lesson-intro { gap: 10px; }
+.lesson-intro h2 { margin: 0; }
+.lesson-intro > div { display: grid; gap: 2px; }

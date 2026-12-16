@@ -7,7 +7,8 @@ import { checkAndCount } from "../services/limits";
 import { finishPhraseRecall, nextPhraseRecall, reservePhraseRecall, type RecallOutcome } from "../services/phrase-recall";
 import { recordStudyActivity } from "../services/study-activities";
 import { recordTranslationAttempt, translationMaterial } from "../services/translate";
-import { dueTranslationMistake, finishTranslationMistake, rememberTranslationMistakes, showTranslationMistake, type TranslationMistake } from "../services/translation-mistakes";
+import { TranslationLesson } from "../services/translation-lesson";
+import { dueTranslationMistake, finishTranslationMistake, quickTranslationMistake, rememberTranslationMistakes, showTranslationMistake, type TranslationMistake } from "../services/translation-mistakes";
 import { normalizeTerm } from "../services/words";
 
 const TTL = 30 * 60_000;
@@ -20,24 +21,31 @@ export type AppTranslationResult = {
   recall?: { term: string; outcome: RecallOutcome };
   mistakePractice?: NonNullable<Awaited<ReturnType<typeof finishTranslationMistake>>>;
   rememberedMistakes?: number;
+  summary?: ReturnType<TranslationLesson["finish"]>;
 };
 export type AppTranslation = {
   id: string;
   direction: TranslationDirection;
   source: string;
+  lesson?: ReturnType<TranslationLesson["step"]>;
   result?: AppTranslationResult;
 };
 type Exercise = {
   id: string; direction: TranslationDirection; task: TranslationTask;
+  lesson?: AppTranslation["lesson"];
   recallTerm?: string; mistake?: TranslationMistake; result?: AppTranslationResult;
 };
-type Session = { recent: string[]; exercise?: Exercise; busy: boolean; timeout?: ReturnType<typeof setTimeout> };
+type Session = {
+  recent: string[]; exercise?: Exercise; busy: boolean; timeout?: ReturnType<typeof setTimeout>;
+  lesson?: TranslationLesson; lastLesson?: number;
+  quick: Map<number, { direction: TranslationDirection; remaining: number }>;
+};
 type Reply = { status: 200; body: { ok: true; exercise: AppTranslation | null } }
   | { status: 400 | 409 | 410 | 429 | 503; body: { ok: false; error: string } };
 
 function show(exercise: Exercise | undefined): Reply {
   return { status: 200, body: { ok: true, exercise: exercise ? {
-    id: exercise.id, direction: exercise.direction, result: exercise.result,
+    id: exercise.id, direction: exercise.direction, result: exercise.result, lesson: exercise.lesson,
     source: exercise.direction === "en-ru" ? exercise.task.en : exercise.task.ru,
   } : null } };
 }
@@ -57,26 +65,43 @@ export class AppTranslate {
   async next(user: Player, body: Record<string, unknown>): Promise<Reply> {
     const { direction, previousId } = body;
     if (direction !== "ru-en" && direction !== "en-ru") return fail(400, "Выбери направление перевода.");
-    const session = this.sessions.get(user.id) ?? { recent: [], busy: false };
+    const mode = body.lesson;
+    if (mode !== undefined && (direction !== "ru-en" || (mode !== "start" && mode !== "continue"))) {
+      return fail(400, "Мини-урок доступен для перевода на английский.");
+    }
+    const session: Session = this.sessions.get(user.id) ?? { recent: [], busy: false, quick: new Map() };
     if (session.busy) return fail(409, "Предложение уже готовится.");
     if (session.exercise && session.exercise.id !== previousId) return show(session.exercise);
+    if (mode === "continue" && (!session.lesson || session.lesson.done || !session.exercise?.result)) {
+      if (session.exercise) return show(session.exercise);
+      return fail(410, "Урок закончился. Начни новый.");
+    }
     this.sessions.set(user.id, session);
     this.keep(user.id, session);
     session.busy = true;
     try {
-      const denied = await this.quota(user);
-      if (denied) return denied;
       const { db, now, random, tutor } = this.deps;
+      const lesson = mode === "start" ? TranslationLesson.start(session.lastLesson, random)
+        : mode === "continue" ? session.lesson : undefined;
+      const queued = [...session.quick].find(([, q]) => q.direction === direction && q.remaining <= 0);
+      let task = lesson?.task(Boolean(queued));
+      if (!task) {
+        const denied = await this.quota(user);
+        if (denied) return denied;
+      }
       const startedAt = now();
-      const recall = direction === "ru-en" ? await nextPhraseRecall(db, user, startedAt) : undefined;
-      const mistake = !recall && !session.exercise?.mistake ? await dueTranslationMistake(db, user.id, direction, startedAt) : undefined;
+      const recent = lesson ? [...session.recent, lesson.reservedSource] : session.recent;
+      const quick = !task && queued ? await quickTranslationMistake(db, user.id, direction, queued[0]) : undefined;
+      if (!task && queued && !quick) session.quick.delete(queued[0]);
+      const recall = !task && !quick && direction === "ru-en" ? await nextPhraseRecall(db, user, startedAt) : undefined;
+      const mistake = quick ?? (!task && !recall && !session.exercise?.mistake
+        ? await dueTranslationMistake(db, user.id, direction, startedAt) : undefined);
       const id = randomUUID();
-      let task: TranslationTask | undefined;
       let recallTerm: string | undefined;
       let practiced: TranslationMistake | undefined;
       if (recall) {
         const { term, translation, context } = recall.word;
-        const avoid = [...new Set([...session.recent, ...recall.previousPrompts, context].filter(Boolean))];
+        const avoid = [...new Set([...recent, ...recall.previousPrompts, context].filter(Boolean))];
         const focused = await tutor.translationTask({ topics: [], words: [], avoid, recall: { term, translation } });
         if (revealsDialogueWord(focused.en, term) && !revealsDialogueWord(focused.ru, term)
           && sentenceKey(focused.en) !== sentenceKey(context) && !avoid.some((recent) => sentenceKey(recent) === sentenceKey(focused.ru))
@@ -86,13 +111,14 @@ export class AppTranslate {
         }
       } else if (mistake) {
         const { wrong, right, category } = mistake;
-        const avoid = [...new Set([mistake.source, ...mistake.prompts, ...session.recent])];
+        const avoid = [...new Set([mistake.source, ...mistake.prompts, ...recent])];
         const focused = await tutor.translationTask({ topics: [], words: [], avoid, mistake: { wrong, right, category, direction } });
         const source = sourceOf(focused, direction);
         if (!avoid.some((prior) => sentenceKey(prior) === sentenceKey(source))
           && await showTranslationMistake(db, mistake, id, source, now())) {
           task = { ...focused, word: "", topic: "" };
           practiced = mistake;
+          session.quick.delete(mistake.id);
         }
       }
       if (!task) {
@@ -100,10 +126,12 @@ export class AppTranslate {
           const denied = await this.quota(user);
           if (denied) return denied;
         }
-        const { topics, words, avoid } = await translationMaterial(db, user.id, startedAt, random, session.recent);
+        const { topics, words, avoid } = await translationMaterial(db, user.id, startedAt, random, recent);
         task = await tutor.translationTask({ topics, words, avoid });
       }
-      session.exercise = { id, direction, task, recallTerm, mistake: practiced };
+      session.lesson = lesson;
+      if (lesson) session.lastLesson = lesson.index;
+      session.exercise = { id, direction, task, recallTerm, mistake: practiced, lesson: lesson?.step() };
       session.recent = [...session.recent, task.ru, ...(direction === "en-ru" ? [task.en] : [])].slice(-8);
       return show(session.exercise);
     } catch {
@@ -136,11 +164,10 @@ export class AppTranslate {
       if (skip) {
         if (recallTerm) await finishPhraseRecall(db, user.id, exercise.id, "shown");
         const mistakePractice = mistake && await finishTranslationMistake(db, mistake, exercise.id, null, now());
-        exercise.result = {
+        return this.complete(session, exercise, {
           answer: "", reference, ...(recallTerm ? { recall: { term: recallTerm, outcome: "shown" } } : {}),
           ...(mistakePractice ? { mistakePractice } : {}),
-        };
-        return show(exercise);
+        });
       }
       const denied = await this.quota(user);
       if (denied) return denied;
@@ -159,18 +186,33 @@ export class AppTranslate {
         recallResult = { term: recallTerm, outcome };
       }
       const mistakePractice = mistake && await finishTranslationMistake(db, mistake, exercise.id, review.mistakeCorrect ?? null, checkedAt);
-      const rememberedMistakes = await rememberTranslationMistakes(db, user.id, direction, sourceOf(task, direction), answer, review, checkedAt);
-      exercise.result = {
+      const saved = await rememberTranslationMistakes(db, user.id, direction, sourceOf(task, direction), answer, review, checkedAt);
+      return this.complete(session, exercise, {
         answer, reference, review, ...(recallResult ? { recall: recallResult } : {}),
-        ...(mistakePractice ? { mistakePractice } : {}), ...(rememberedMistakes ? { rememberedMistakes } : {}),
-      };
-      return show(exercise);
+        ...(mistakePractice ? { mistakePractice } : {}), ...(saved.length ? { rememberedMistakes: saved.length } : {}),
+      }, saved);
     } catch {
       console.error("App translation answer failed");
       return fail(503, "Не получилось проверить перевод. Попробуй отправить его ещё раз.");
     } finally {
       session.busy = false;
     }
+  }
+
+  private complete(session: Session, exercise: Exercise, result: AppTranslationResult,
+    saved: Awaited<ReturnType<typeof rememberTranslationMistakes>> = []): Reply {
+    for (const q of session.quick.values()) {
+      if (q.direction === exercise.direction) q.remaining--;
+    }
+    // Одно быстрое исправление на ответ. Остальные остаются в обычной очереди.
+    for (const fix of saved) session.quick.delete(fix.id);
+    if (saved.length) session.quick.set(saved[0].id, { direction: exercise.direction, remaining: 2 });
+    const practice = exercise.mistake && result.mistakePractice && {
+      id: exercise.mistake.id, wrong: exercise.mistake.wrong, right: exercise.mistake.right, applied: result.mistakePractice.correct === true,
+    };
+    result.summary = session.lesson?.finish(exercise.task, result.review, saved, practice);
+    exercise.result = result;
+    return show(exercise);
   }
 
   private async quota(user: Player): Promise<Reply | undefined> {

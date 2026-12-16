@@ -1,4 +1,4 @@
-import { and, asc, eq, lt, lte } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, lte } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { translationMistakes } from "../db/schema";
 import type { TranslationDirection, TranslationReview } from "../llm/tutor";
@@ -12,8 +12,8 @@ export type TranslationMistake = typeof translationMistakes.$inferSelect;
 const normalized = (text: string) => normalizeTerm(text).replace(/[‘’]/g, "'");
 
 export async function rememberTranslationMistakes(db: Db, userId: number, direction: TranslationDirection,
-  source: string, answer: string, review: TranslationReview, now: Date): Promise<number> {
-  if (review.correct) return 0;
+  source: string, answer: string, review: TranslationReview, now: Date) {
+  if (review.correct) return [];
   const original = normalized(answer);
   const dueAt = new Date(now.getTime() + FIRST_REPEAT);
   const unique = new Map<string, typeof translationMistakes.$inferInsert>();
@@ -25,13 +25,24 @@ export async function rememberTranslationMistakes(db: Db, userId: number, direct
     const key = JSON.stringify([normalized(wrong), normalized(right)]);
     unique.set(key, { userId, direction, key, wrong, right, category: fix.category?.trim() || "другое", source, dueAt });
   }
+  const saved = [];
   for (const row of unique.values()) {
-    await db.insert(translationMistakes).values(row).onConflictDoUpdate({
+    const [fix] = await db.insert(translationMistakes).values(row).onConflictDoUpdate({
       target: [translationMistakes.userId, translationMistakes.direction, translationMistakes.key],
       set: { dueAt, streak: 0, exerciseId: null },
-    });
+    }).returning({ id: translationMistakes.id, wrong: translationMistakes.wrong, right: translationMistakes.right });
+    saved.push(fix);
   }
-  return unique.size;
+  return saved;
+}
+
+// Идентификатор хранится только до конца сессии. После очистки ошибок повтор исчезает.
+export async function quickTranslationMistake(db: Db, userId: number, direction: TranslationDirection, id: number) {
+  const [mistake] = await db.select().from(translationMistakes).where(and(
+    eq(translationMistakes.id, id), eq(translationMistakes.userId, userId), eq(translationMistakes.direction, direction),
+    eq(translationMistakes.streak, 0), isNull(translationMistakes.exerciseId),
+  ));
+  return mistake;
 }
 
 export async function dueTranslationMistake(db: Db, userId: number, direction: TranslationDirection, now: Date) {
