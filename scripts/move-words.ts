@@ -12,7 +12,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { createDb } from "../src/db/client";
 import { cards, reviewLogs, roomMembers, words } from "../src/db/schema";
 import { createCards } from "../src/services/cards";
-import { removeReviewHistory } from "../src/services/combat-ledger";
+import { removeReviewHistory } from "../src/services/review-lock";
 
 const arg = (name: string) => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1]);
 const [from, to, by] = [arg("from"), arg("to"), arg("by")];

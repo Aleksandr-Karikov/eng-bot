@@ -173,7 +173,7 @@ describe("дневная порция новых слов", () => {
   it("API принимает произвольный предел до 1000 и отклоняет дробь и превышение", async () => {
     const { db, user } = await setup(["a"], 10);
     const { appChangeSetting } = await import("../src/app/manage");
-    const deps = { db, now: () => at(1000), bossEnabled: true } as never;
+    const deps = { db, now: () => at(1000) } as never;
     expect(await appChangeSetting(deps, user, { newPerDay: 1000 })).toMatchObject({ ok: true, user: { newPerDay: 1000 } });
     expect(await appChangeSetting(deps, user, { newPerDay: 1001 })).toMatchObject({ ok: false });
     expect(await appChangeSetting(deps, user, { newPerDay: 10.5 })).toMatchObject({ ok: false });

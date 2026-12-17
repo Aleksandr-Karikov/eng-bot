@@ -14,7 +14,7 @@ import { at, DAY, HOUR, makeUser, T0 } from "./helpers";
 async function setup() {
   const h = botHarness();
   const { db } = h;
-  const user = await updateUser(db, (await makeUser(db, 100)).id, { canDm: true, reminderTime: "14:00", modeBoss: false });
+  const user = await updateUser(db, (await makeUser(db, 100)).id, { canDm: true, reminderTime: "14:00" });
   const room = await createRoom(db, { name: "R", createdBy: user.id, now: T0 });
   await saveWord(db, { roomId: room.id, addedBy: user.id, now: T0,
     draft: { term: "R&D", translation: "разработка", explanation: "", example: "" } });

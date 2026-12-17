@@ -5,7 +5,7 @@ import { cards, clozeSentences, duelPoints, reviewLogs, roomMembers, rooms, user
 import { createCards } from "./cards";
 import { ROOM_LIMITS, ROOM_REFUSALS } from "./limits";
 import { getUser, updateUser } from "./users";
-import { removeReviewHistory } from "./combat-ledger";
+import { removeReviewHistory } from "./review-lock";
 import { isTimeZone } from "../time";
 
 export async function createRoom(
@@ -214,7 +214,7 @@ export async function renameRoom(db: Db, roomId: number, name: string): Promise<
 }
 
 /**
- * Сменить пояс комнаты. Меняет границу недели — босс, цель, монеты и трофеи переедут вместе с ней.
+ * Сменить пояс комнаты. Меняет границу недели — цель и трофеи переедут вместе с ней.
  *
  * Пояс проверяется: неизвестное значение сделало бы неделю невычислимой. Вызывать только для владельца
  * комнаты — это решение, затрагивающее всех участников.

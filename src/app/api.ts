@@ -12,15 +12,13 @@ import { dropNewCard } from "../services/cards";
 import { cardView } from "../services/card-view";
 import { autoVoice } from "../services/voice";
 import { decide, listSets, nextSetItems, setSetTarget, setTarget, setTargetChoices, starterSet, undoDecision, type SetDecision } from "../services/word-sets";
-import { cards as cardsTable, roomMembers, setItems, wordSets } from "../db/schema";
+import { cards as cardsTable, setItems, wordSets } from "../db/schema";
 import { count, eq } from "drizzle-orm";
 import { practiceProfile } from "../services/personal-practice";
 import { progressDashboard, progressFriends, progressReport } from "../services/progress";
-import { bossEnabled, bossFeed, bossOf, buyPiercingRune, buyUpgrade, coinState, personalDamage, settledBank, UPGRADES } from "../services/boss";
 import { answerExercise, explanationPrompt, grammarExerciseWithTopic, listTopics, topicView } from "../services/grammar-topics";
 import { checkAndCount } from "../services/limits";
-import { attackWithReserve, combatState, isMobTarget } from "../services/combat";
-import { TROPHIES, userTrophies } from "../services/trophies";
+import { userTrophies } from "../services/trophies";
 import { ensureDrillFor, rememberAsked } from "../bot/handlers/drill";
 import { extraBatchLabel, formatDateTime, gapParts, learningLimitNotice, reverseHint } from "../bot/texts";
 import { storedCollocations } from "../services/collocations";
@@ -118,7 +116,6 @@ export async function appMe(deps: Deps, user: User) {
   const total = cards?.n ?? 0;
   // Плоско и коротко, как `appSets`: приложению тут нужны только id, название и размер.
   const starter = total === 0 ? await starterSet(deps.db) : undefined;
-  const boss = bossEnabled(user, deps.bossEnabled);
   return {
     name: user.firstName,
     room: room?.name ?? null,
@@ -137,9 +134,6 @@ export async function appMe(deps: Deps, user: User) {
     recallPreference: (await recallProfile(deps.db, user, now))?.preferred,
     // 🗣 Каким произношением озвучивать карточку самим: null — озвучка выключена (как было всегда).
     voice: autoVoice(user) ?? null,
-    // 🐉 Вкладка босса: личный режим И общий рубильник. Выключено — приложение не рисует кнопку вовсе.
-    boss,
-    bankDamage: boss, // Для уже открытого Mini App: знак ⚡ у полученной награды.
     // Изучаемый язык: какие кнопки озвучки и подписи транскрипции показывать.
     language: {
       code: EN.code,
@@ -340,10 +334,10 @@ export async function appAnswer(deps: Deps, user: User, body: { cardId?: unknown
     return { status: 400, body: { ok: false, error: "Не получилось разобрать ответ — обнови карточку и попробуй ещё раз" } };
   }
   // Вне зачёта — не оцениваем: расписание карточки не сдвигается.
-  if (body.practice === true) return { status: 200, body: { ok: true, result: "practice", damage: 0 } };
+  if (body.practice === true) return { status: 200, body: { ok: true, result: "practice" } };
   if (answer === "drop") {
     const dropped = await dropNewCard(deps.db, user.id, cardId);
-    return { status: 200, body: { ok: true, result: dropped ? "ok" : "stale", damage: 0 } };
+    return { status: 200, body: { ok: true, result: dropped ? "ok" : "stale" } };
   }
   const recallKey = body.trackRecall === true && body.extra !== true && (stage === "en_ru" || stage === "ru_en")
     && (answer === "again" || (reps === 0 && answer === "good")) ? randomUUID() : undefined;
@@ -401,13 +395,14 @@ async function fromTelegram(api: Api | undefined, word: Word): Promise<Buffer | 
 
 export async function appProgress(deps: Deps, user: User) {
   const room = user.currentRoomId != null ? await getRoom(deps.db, user.currentRoomId) : undefined;
-  const [report, friends, methods, skills] = await Promise.all([
+  const [report, friends, methods, skills, trophies] = await Promise.all([
     progressReport(deps.db, user, room, deps.now()),
     progressFriends(deps.db, user.id),
     recallProfile(deps.db, user, deps.now()),
     practiceProfile(deps.db, user.id, deps.now()),
+    userTrophies(deps.db, user.id),
   ]);
-  return { ...report, methods, skills, shareProgress: user.shareProgress, friends: friends.map(({ id, name }) => ({ id, name })) };
+  return { ...report, methods, skills, trophies, shareProgress: user.shareProgress, friends: friends.map(({ id, name }) => ({ id, name })) };
 }
 
 export async function appFriendProgress(deps: Deps, user: User, id: number) {
@@ -415,105 +410,6 @@ export async function appFriendProgress(deps: Deps, user: User, id: number) {
   if (!friend) return undefined;
   const { calendar, week, activity } = await progressDashboard(deps.db, friend, deps.now());
   return { id: friend.id, name: friend.name, calendar, week, activity };
-}
-
-/**
- * 🐉 Вкладка босса: состояние боя и лента ударов.
- *
- * `enabled: false` — человек выключил режим: приложение тогда не показывает вкладку вовсе, но данные
- * отдаём, чтобы включение не требовало перезагрузки. Считается всё тем же `goalProgress`, что у /goal.
- */
-export async function appBoss(deps: Deps, user: User) {
-  const room = user.currentRoomId != null ? await getRoom(deps.db, user.currentRoomId) : undefined;
-  const enabled = bossEnabled(user, deps.bossEnabled);
-  // Рубильник или личный режим выключены — состояния не считаем: приложение всё равно ничего не покажет.
-  if (!enabled) return { enabled, boss: undefined, hits: [], total: 0 };
-  if (!room) return { enabled, boss: undefined };
-  const now = deps.now();
-  const boss = await bossOf(deps.db, room, now, user.id);
-  // Победа — «на этой неделе комнату добивали», а не «сейчас добит»: добитый босс сразу уступает место
-  // следующему, поэтому `phase === "dead"` в состоянии не наступает вовсе.
-  const won = boss.kills > 0;
-  // Копилка до чтения монет: остаток прошлой недели переезжает в неё, иначе прокачка застынет навсегда.
-  await settledBank(deps.db, user.id, now);
-  const [feed, combat, earnedCoins, collection, members] = await Promise.all([
-    bossFeed(deps.db, room, now, 20, won ? boss.target : undefined),
-    combatState(deps.db, user, now, boss),
-    personalDamage(deps.db, user.id, now),
-    userTrophies(deps.db, user.id),
-    won ? deps.db.select({ id: roomMembers.userId }).from(roomMembers).where(eq(roomMembers.roomId, room.id)).limit(2) : [],
-  ]);
-  // 🪙 Монеты — личный урон этой недели: усиление своё, чужой урон монет не даёт.
-  const coins = coinState(earnedCoins, user, now);
-  return {
-    enabled,
-    combat: { ...combat, roomId: room.id, week: boss.week, bank: true },
-    coins,
-    ...(won ? {
-      victory: {
-        ...(feed.finalBlow ? { finalBlow: { name: feed.finalBlow.name, at: feed.finalBlow.at.toISOString() } } : {}),
-        teamTrophy: members.length > 1,
-      },
-    } : {}),
-    trophies: {
-      // Отдаём весь каталог: вкладка показывает и то, чего ещё нет, — иначе коллекция не коллекция.
-      all: TROPHIES.map((t) => ({ kind: t.kind, emoji: t.emoji, title: t.title, how: t.how })),
-      earned: collection.earned.map((e) => ({ kind: e.def.kind, count: e.count, lastWeek: e.lastWeek })),
-      total: collection.total,
-      of: collection.of,
-    },
-    boss: {
-      room: boss.room,
-      opponent: boss.opponent,
-      nextOpponent: boss.nextOpponent,
-      week: boss.week,
-      damage: boss.damage,
-      hp: boss.hp,
-      target: boss.target,
-      done: boss.done,
-      phase: boss.phase,
-      pace: boss.pace,
-      daysLeft: boss.daysLeft,
-      // Какой по счёту босс на этой неделе: добили — на арене сразу следующий, другой и толще.
-      round: boss.round,
-      kills: boss.kills,
-      progress: boss.progress,
-      // HP текущего босса: у второй ступени он толще первой, и полоска должна считать по нему.
-      bossHp: boss.bossHp,
-      // Ступень ладдера и круг — из них видно, что боссы те же, а глубина растёт.
-      tier: boss.tier,
-      cycle: boss.cycle,
-      // Пояс комнаты: клиент подписывает им время конца недели, а не зашитым «по Новосибирску».
-      timeZone: boss.timeZone,
-      // Показываем коротким форматом: вкладке нужно «сколько мне снимать», а не весь отчёт.
-      byUser: boss.byUser,
-    },
-    hits: feed.hits.map((hit) => ({ name: hit.name, damage: hit.damage, at: hit.at.toISOString() })),
-    total: feed.total,
-  };
-}
-
-export async function appCombat(deps: Deps, user: User, input: {
-  bank?: unknown; target?: unknown; roomId?: unknown; week?: unknown; requestId?: unknown; maxDamageDeci?: unknown;
-} | null) {
-  if (!bossEnabled(user, deps.bossEnabled)) return { status: 400 as const, body: { ok: false, error: "Режим босса выключен" } };
-  if (typeof input?.bank === "boolean") {
-    return { status: 410 as const, body: { ok: false, error: "Энергия теперь копится автоматически. Переоткрой Mini App." } };
-  }
-  if (input?.target === "boss") {
-    return { status: 409 as const, body: { ok: false, error: "Открой Mini App заново и начни атаку на арене." } };
-  }
-  if (!input || !isMobTarget(input.target)
-    || typeof input.roomId !== "number" || !Number.isSafeInteger(input.roomId) || typeof input.week !== "string"
-    || typeof input.requestId !== "string" || !/^[0-9a-f-]{36}$/i.test(input.requestId)
-    || typeof input.maxDamageDeci !== "number" || !Number.isSafeInteger(input.maxDamageDeci) || input.maxDamageDeci <= 0) {
-    return { status: 400 as const, body: { ok: false, error: "Выбери цель для удара" } };
-  }
-  const { target, roomId, week, requestId, maxDamageDeci } = input;
-  const damage = await attackWithReserve(deps.db, user.id, { target, roomId, week, requestId, maxDamageDeci }, deps.now);
-  const fresh = await getUserByTelegramId(deps.db, user.telegramId);
-  if (!fresh) return { status: 400 as const, body: { ok: false, error: "Пользователь недоступен" } };
-  return { status: 200 as const, body: { ok: true, ...(damage === undefined ? { notice: "Удар не прошёл. Проверь цель и запас." } : { damage }), ...await appBoss(deps, fresh) } };
 }
 
 /**
@@ -612,32 +508,12 @@ export async function setItemForAudio(deps: Deps, itemId: number) {
   return item ? { id: `set${item.id}`, term: item.term } : undefined;
 }
 
-/** 🪙 Покупка усиления: проверяем монеты на сервере — доверять числу с телефона нельзя. */
-export async function appBuyUpgrade(deps: Deps, user: User, body: unknown = {}) {
-  const kind = body && typeof body === "object" && "kind" in body ? body.kind : "damage";
-  const upgrade = UPGRADES.find((u) => u.kind === kind);
-  if (kind !== "rune" && !upgrade) return { status: 400, body: { ok: false as const, error: "Неизвестное усиление" } };
-  if (!bossEnabled(user, deps.bossEnabled)) return { status: 400, body: { ok: false as const, error: "Босс выключен" } };
-  const room = user.currentRoomId != null ? await getRoom(deps.db, user.currentRoomId) : undefined;
-  if (!room) return { status: 400, body: { ok: false as const, error: "Нет комнаты" } };
-  const now = deps.now();
-  const result = upgrade
-    ? await buyUpgrade(deps.db, user.id, await personalDamage(deps.db, user.id, now), now, upgrade.kind)
-    : await buyPiercingRune(deps.db, user.id, deps.now);
-  if (result === "max") return { status: 400, body: { ok: false as const, error: "Дальше усиление не растёт" } };
-  if (result === "poor") return { status: 400, body: { ok: false as const, error: "Пока не хватает монет — снятых HP этой недели" } };
-  if (result === "owned") return { status: 400, body: { ok: false as const, error: "Руна уже в запасе" } };
-  if (result === "stale") return { status: 400, body: { ok: false as const, error: "Покупка не прошла. Проверь баланс." } };
-  // Обновлённый пользователь: ответ должен показывать новый уровень, а не тот, что был на входе.
-  return { status: 200, body: { ok: true as const }, user: (await getUserByTelegramId(deps.db, user.telegramId)) ?? user };
-}
-
 /**
  * 📘 Грамматика в приложении: темы, тема целиком и проверка ответа.
  *
  * Проверка серверная и **без модели** — тот же `answerExercise`, что в боте: сравнение строк с ответом
  * из базы. Поэтому приложение не может «подсказать» себе правильный вариант, а промах попадает в общую
- * работу над ошибками, а верный ответ может начислить энергию.
+ * работу над ошибками.
  */
 export async function appGrammar(deps: Deps, user: User) {
   const topics = await listTopics(deps.db, user.id);
@@ -651,7 +527,7 @@ export async function appGrammarTopic(deps: Deps, user: User, topicId: number) {
 }
 
 /**
- * Ответ на упражнение. Энергия начисляется в общий запас.
+ * Ответ на упражнение.
  * `ok: false` — упражнения нет (контент обновили, пока экран был открыт).
  */
 export async function appGrammarAnswer(deps: Deps, user: User, body: unknown) {
@@ -664,7 +540,6 @@ export async function appGrammarAnswer(deps: Deps, user: User, body: unknown) {
     exerciseId,
     answer: input.answer,
     now: deps.now(),
-    globalBossEnabled: deps.bossEnabled,
   });
   if (!result) return { status: 404 as const, body: { ok: false as const, error: "Упражнение не найдено — возможно, контент обновили" } };
   return { status: 200 as const, body: { ok: true as const, result } };

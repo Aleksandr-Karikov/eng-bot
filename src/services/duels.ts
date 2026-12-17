@@ -1,6 +1,6 @@
-import { and, eq, gt, gte } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { cards, duelPoints, users, words, type Word } from "../db/schema";
+import { duelPoints, users, words, type Word } from "../db/schema";
 
 export const DUEL_OPTIONS = 4;
 const WEEK_MS = 7 * 24 * 60 * 60_000;
@@ -31,16 +31,6 @@ export async function buildDuelRound(db: Db, roomId: number, rng: () => number):
   const all = await db.select().from(words).where(eq(words.roomId, roomId));
   if (all.length < DUEL_OPTIONS) return;
   return choiceRound(all, all[Math.floor(rng() * all.length)], rng);
-}
-
-export async function buildBossRounds(db: Db, roomId: number, userId: number, rng: () => number, count: number): Promise<DuelRound[]> {
-  const all = await db.select().from(words).where(eq(words.roomId, roomId));
-  if (all.length < DUEL_OPTIONS) return [];
-  const studied = await db.select({ wordId: cards.wordId }).from(cards).innerJoin(words, eq(words.id, cards.wordId))
-    .where(and(eq(cards.userId, userId), eq(words.roomId, roomId), gt(cards.reps, 0)));
-  const ids = new Set(studied.map(({ wordId }) => wordId));
-  return shuffle(all.filter(({ id }) => ids.has(id)), rng).slice(0, count)
-    .map((word) => choiceRound(all, word, rng)).filter((round) => round !== undefined);
 }
 
 function choiceRound(all: Word[], word: Word, rng: () => number): DuelRound | undefined {

@@ -3,7 +3,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { askGrammar, getGrammar, getGrammarTopic, sendGrammarAnswer, type GrammarAnswer, type GrammarExercise, type GrammarTopic, type GrammarTopicView } from "./api";
 import { haptic, notify, useBackButton } from "./telegram";
-import { IconClose } from "./icons";
+import { IconArrow, IconCheck, IconClose } from "./icons";
 import { useTypeKeyboard } from "./useTypeKeyboard";
 
 /**
@@ -19,8 +19,9 @@ import { useTypeKeyboard } from "./useTypeKeyboard";
 export function Grammar({ onExit }: { onExit: () => void }) {
   const [list, setList] = useState<{ topics: GrammarTopic[]; passed: number; total: number }>();
   const [error, setError] = useState<string>();
+  const [level, setLevel] = useState("");
   const [openId, setOpenId] = useState<number>();
-  useBackButton(openId ? () => setOpenId(undefined) : onExit);
+
 
   const load = useCallback(() => {
     getGrammar()
@@ -29,7 +30,9 @@ export function Grammar({ onExit }: { onExit: () => void }) {
   }, []);
   useEffect(load, [load]);
 
-  if (error && !list) return <Placeholder header="Не получилось загрузить" description={error} />;
+  const closeTopic = () => { setOpenId(undefined); load(); };
+  useBackButton(openId ? closeTopic : onExit);
+  if (error && !list) return <Placeholder header="Не получилось загрузить" description={error} action={<Button onClick={() => { setError(undefined); load(); }}>Попробовать снова</Button>} />;
   if (!list) {
     return (
       <div className="center">
@@ -42,38 +45,29 @@ export function Grammar({ onExit }: { onExit: () => void }) {
     return <Placeholder header="Грамматика готовится" description="Темы появятся в ближайшее обновление. А пока — карточки: они всегда под рукой." />;
   }
   if (openId !== undefined) {
-    return <TopicScreen topicId={openId} onBack={() => { setOpenId(undefined); load(); }} />;
+    return <TopicScreen topicId={openId} onBack={closeTopic} />;
   }
-  return <TopicList list={list} onOpen={setOpenId} />;
-}
 
-function TopicList({ list, onOpen }: { list: { topics: GrammarTopic[]; passed: number; total: number }; onOpen: (id: number) => void }) {
+  const levels = [...new Set(list.topics.map(topic => topic.level))];
+  const active = level || list.topics.find(t => t.done && !t.passed)?.level || levels[0];
+  const topics = list.topics.filter(t => t.level === active);
   return (
-    <div className="screen">
-      <div className="boss-head">
-        <Text weight="2">Aa · Грамматика</Text>
-        <Text className="hint">
-          {list.passed > 0 ? `Сдано: ${list.passed} из ${list.total}` : "Правило, упражнения и экзамен"}
-        </Text>
+    <main className="screen preview grammar-list">
+      <h1 className="page-title">Грамматика</h1>
+      <div className="course-total">Пройдено тем <b>{list.passed} из {list.total}</b></div>
+      <progress aria-label="Пройдено тем" value={list.passed} max={list.total} />
+      <div className="level-picker" role="group" aria-label="Уровень">
+        {levels.map(item => <button key={item} aria-pressed={active === item} onClick={() => setLevel(item)}>{item}</button>)}
       </div>
-      <List>
-        <Section>
-          {list.topics.map((topic) => (
-            <Cell
-              key={topic.id}
-              onClick={() => onOpen(topic.id)}
-              after={<Text className="hint">{topic.passed ? "✅" : topic.done > 0 ? `${topic.done}/${topic.total}` : ""}</Text>}
-              subtitle={`${topic.level} · ${topic.total} упражнений`}
-            >
-              {topic.title}
-            </Cell>
-          ))}
-        </Section>
-      </List>
-      <Text className="hint" style={{ padding: "0 16px" }}>
-        Ошибки попадут в «Работу над ошибками». После ответа можно спросить ИИ о задании.
-      </Text>
-    </div>
+      <div className="topic-list">
+        {topics.map(topic => (
+          <button key={topic.id} onClick={() => { setOpenId(topic.id); window.scrollTo(0, 0); }}>
+            <span>{topic.title}<small>{topic.passed ? "Пройдено" : `Упражнения · ${topic.done} из ${topic.total}`}</small></span>
+            {topic.passed ? <IconCheck size={20} /> : <IconArrow size={18} />}
+          </button>
+        ))}
+      </div>
+    </main>
   );
 }
 
@@ -92,7 +86,7 @@ function TopicScreen({ topicId, onBack }: { topicId: number; onBack: () => void 
   }, [topicId]);
   useEffect(load, [load]);
 
-  if (error && !view) return <Placeholder header="Тема не открылась" description={error} />;
+  if (error && !view) return <Placeholder header="Тема не открылась" description={error} action={<Button onClick={() => { setError(undefined); load(); }}>Попробовать снова</Button>} />;
   if (!view) {
     return (
       <div className="center">
@@ -120,26 +114,33 @@ function TopicScreen({ topicId, onBack }: { topicId: number; onBack: () => void 
     }
   };
 
-  const goNext = () => {
-    setAnswer(undefined);
-    load();
+  const goNext = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      setView((await getGrammarTopic(topicId)).topic);
+      setAnswer(undefined);
+    } catch {
+      notify("Не удалось открыть задание. Попробуй ещё раз.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <div className="screen">
-      <div className="boss-head">
-        <Text weight="2">{view.title}</Text>
+    <div className="screen preview grammar-topic">
+      <div className="section-head">
+        <h1>{view.title}</h1>
         <Text className="hint">{view.level} · {view.done}/{view.total}{view.passed ? " · сдано" : ""}</Text>
       </div>
 
-      <List>
-        <Section header="Правило">
-          <Cell multiline>{view.rule}</Cell>
-          {view.examples.map((example, i) => (
-            <Cell key={i} multiline subtitle="Пример">{example}</Cell>
-          ))}
-        </Section>
-      </List>
+      <div className="grammar-rule">
+        <p>{view.rule}</p>
+        {view.examples.length > 0 && <details>
+          <summary>Примеры · {view.examples.length}</summary>
+          {view.examples.map((example, i) => <p key={i}>{example}</p>)}
+        </details>}
+      </div>
 
       {current && (
         <List>
@@ -157,6 +158,7 @@ function TopicScreen({ topicId, onBack }: { topicId: number; onBack: () => void 
                   return (
                     <Cell
                       key={option}
+                      multiline
                       onClick={() => void pick(current, option)}
                       after={state === "right" ? "✅" : state === "wrong" ? "❌" : undefined}
                       style={state === "muted" ? { opacity: 0.5 } : undefined}
@@ -187,17 +189,14 @@ function TopicScreen({ topicId, onBack }: { topicId: number; onBack: () => void 
           <Text weight="2">{answer.result.correct ? "✅ Верно" : "❌ Неверно"}</Text>
           {!answer.result.correct && <Text>Правильно: <b>{answer.result.answer}</b></Text>}
           {answer.result.why && <Text className="hint">{answer.result.why}</Text>}
-          {Boolean(answer.result.energy) && <Text className="word-guess-phrase">+{answer.result.energy} ⚡ энергии</Text>}
           <GrammarQuestion key={answer.exercise.id} exerciseId={answer.exercise.id} learnerAnswer={answer.picked} />
-          <Button size="m" stretched onClick={goNext}>
-            {answer.result.passed ? "Тема сдана — к упражнениям" : "▶ Дальше"}
+          <Button size="m" stretched disabled={busy} loading={busy} onClick={answer.result.passed ? onBack : () => void goNext()}>
+            {answer.result.passed ? "Тема сдана · К темам" : "Дальше"}
           </Button>
         </motion.div>
       )}
 
-      <div style={{ padding: "0 16px", display: "flex", gap: 8 }}>
-        <Button size="m" mode="bezeled" stretched onClick={onBack}>← К темам</Button>
-      </div>
+      {!answer?.result.passed && <Button size="m" mode="plain" stretched onClick={onBack}>К темам</Button>}
       {!current && <Placeholder header="Упражнений нет" description="В этой теме пока нет заданий — загляни позже." />}
     </div>
   );

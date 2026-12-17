@@ -5,10 +5,9 @@ import type { WordGuessRound } from "../src/app/word-guess";
 import type { AppTranslation } from "../src/app/translate";
 import { cards, reviewLogs, wordGuessProgress, words } from "../src/db/schema";
 import type { WordGuess, WordGuessHistory, WordGuessReview } from "../src/llm/tutor";
-import { damageBalanceDeci } from "../src/services/combat-ledger";
 import type { DailyTasksState } from "../src/services/study-activities";
 import { createRoom, joinRoom, personalRoom } from "../src/services/rooms";
-import { getUserByTelegramId, updateUser } from "../src/services/users";
+import { getUserByTelegramId } from "../src/services/users";
 import { saveWord } from "../src/services/words";
 import { botHarness } from "./bot-harness";
 import { at, DAY, makeUser, T0 } from "./helpers";
@@ -82,7 +81,7 @@ describe("игра «Объясни слово»", () => {
     const lastClue = "To buy a house.";
     const wordDone = await roundOf(move(second, "clue", lastClue));
     expect(guess.mock.calls).toEqual([[clue, [], undefined], [lastClue, second.current?.turns, "m·······"]]);
-    expect(wordDone.current?.result).toEqual({ term: "mortgage", attempts: 2, phrase: "take out a mortgage", energy: 2 });
+    expect(wordDone.current?.result).toEqual({ term: "mortgage", attempts: 2, phrase: "take out a mortgage" });
     const review = vi.fn(async () => ({ fixes: [], example: "", distinction: "Это заём под залог недвижимости." }));
     h.deps.tutor.reviewWordGuess = review;
     const feedback = await post("/api/word-guess/feedback", { id: first.id, index: 0 });
@@ -94,8 +93,6 @@ describe("игра «Объясни слово»", () => {
     expect(newRound.id).not.toBe(first.id);
     const improved = await roundOf(move(newRound, "clue", "A loan for buying a house."));
     expect(improved.results[0]).toMatchObject({ attempts: 1, previousAttempts: 2 });
-    expect(improved.results[0]?.energy).toBeUndefined();
-    expect(await damageBalanceDeci(h.db, before[0].userId)).toBe(20);
     expect((await h.db.select().from(wordGuessProgress))[0]).toMatchObject({ attempts: 1 });
     expect(await h.db.select().from(reviewLogs)).toEqual([]);
     expect(await h.db.select().from(cards)).toEqual(before);
@@ -197,13 +194,13 @@ describe("игра «Объясни слово»", () => {
     expect(guess).not.toHaveBeenCalled();
   });
 
-  it("считает дневные задания по разным результатам и выдаёт награды один раз", async () => {
+  it("считает дневные задания по разным результатам без запроса наград", async () => {
     const { h, user, guess, post, get, open, move, roundOf } = await setup(["mortgage", "roof", "shield", "bank", "lamp", "chair"]);
     const state = async () => (await (await get("/api/daily-tasks")).json()) as DailyTasksState;
     const firstState = await state();
     const claim = (id: string, day = firstState.day) => post("/api/daily-tasks/claim", { id, day });
     expect(firstState.tasks.map(({ progress }) => progress)).toEqual([0, 0, 0, 0]);
-    expect((await claim("cards")).status).toBe(409);
+    expect((await claim("cards")).status).toBe(404);
     const first = await open();
     expect((await state()).tasks[2].progress).toBe(0);
     guess.mockResolvedValueOnce({ guess: first.current!.term, question: "", phrase: "" });
@@ -213,7 +210,6 @@ describe("игра «Объясни слово»", () => {
     guess.mockResolvedValueOnce({ guess: second.current!.term, question: "", phrase: "" });
     await roundOf(move(second, "clue", "Something quite useful."));
     expect((await state()).tasks[2].progress).toBe(2);
-    expect(await damageBalanceDeci(h.db, user.id)).toBe(40);
 
     const task = { ru: "Закрой окно.", en: "Close the window.", topic: "", word: "" };
     h.deps.tutor.translationTask = vi.fn()
@@ -260,18 +256,8 @@ describe("игра «Объясни слово»", () => {
       cardId: id, userId: user.id, rating: "good", stage: index === 6 ? "know" : "app_en_ru", reviewedAt: T0,
     })));
     expect((await state()).tasks.map(({ progress }) => progress)).toEqual([5, 3, 2, 0]);
-    await updateUser(h.db, user.id, { modeBoss: false });
-    expect((await state()).canClaim).toBe(false);
-    expect((await claim("cards")).status).toBe(409);
-    await updateUser(h.db, user.id, { modeBoss: true });
-    const replies = await Promise.all([claim("cards"), claim("cards"), claim("translate"), claim("explain")]);
-    expect(replies.map(({ status }) => status)).toEqual([200, 200, 200, 200]);
-    expect((await state()).tasks.map(({ claimed }) => claimed)).toEqual([true, true, true, false]);
-    expect(await damageBalanceDeci(h.db, user.id)).toBe(340);
 
     h.setNow(at(DAY));
-    expect((await claim("cards")).status).toBe(409);
-    expect((await state()).tasks.map(({ progress, claimed }) => [progress, claimed])).toEqual([[0, false], [0, false], [0, false], [0, false]]);
-    expect(await damageBalanceDeci(h.db, user.id)).toBe(340);
+    expect((await state()).tasks.map(({ progress }) => progress)).toEqual([0, 0, 0, 0]);
   });
 });

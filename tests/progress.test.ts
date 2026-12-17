@@ -18,7 +18,7 @@ import { at, DAY, T0, makeUser } from "./helpers";
 describe("📊 progress", () => {
   it("counts today's answers, a forecast without new words, the goal and open mistake topics", async () => {
     const h = botHarness();
-    const user = await updateUser(h.db, (await makeUser(h.db, 100)).id, { canDm: true, modeBoss: false });
+    const user = await updateUser(h.db, (await makeUser(h.db, 100)).id, { canDm: true });
     const room = await createRoom(h.db, { name: "R", createdBy: user.id, now: T0 });
     for (const term of ["bank", "river", "tree"]) await saveWord(h.db, { roomId: room.id, addedBy: user.id, draft: { term, translation: term, explanation: "", example: "" }, now: T0 });
     const [first, second] = await h.db.select().from(cards);
@@ -35,8 +35,7 @@ describe("📊 progress", () => {
     expect(r.forecast).toHaveLength(7);
     // Ответили на две карточки — в прогнозе только они, третья (новая) не считается.
     expect(r.forecast.reduce((a, d) => a + d.count, 0)).toBe(2);
-    // Личный режим выключен, поэтому «Помню» и «Забыл» дают 2 + 1 HP цели комнаты.
-    expect(r.goal).toMatchObject({ room: "R", done: 3 });
+    expect(r.goal).toMatchObject({ room: "R", done: 2 });
     expect(r.topics).toEqual([
       { category: "артикли", count: 2, streak: 1 },
       { category: "предлоги", count: 1, streak: 0 },
@@ -64,13 +63,13 @@ describe("📊 progress", () => {
     await recordTranslationAttempt(h.db, user.id, true, at(midnight - 1));
     await recordTranslationAttempt(h.db, user.id, false, at(midnight));
     await recordTranslationAttempt(h.db, user.id, true, at(-7 * DAY));
-    await recordStudyActivity(h.db, user, at(-14 * DAY), "translate", "legacy translation", 0);
-    await recordStudyActivity(h.db, user, at(-28 * DAY), "translate", "outside window", 0);
-    await recordStudyActivity(h.db, user, T0, "translate", "current translation", 0);
-    await recordStudyActivity(h.db, user, T0, "explain", "bank", 2);
-    await recordStudyActivity(h.db, user, T0, "explain", "bank", 2);
-    await recordStudyActivity(h.db, user, T0, "grammar", "7", 2);
-    await recordStudyActivity(h.db, user, T0, "daily", "cards", 10);
+    await recordStudyActivity(h.db, user, at(-14 * DAY), "translate", "legacy translation");
+    await recordStudyActivity(h.db, user, at(-28 * DAY), "translate", "outside window");
+    await recordStudyActivity(h.db, user, T0, "translate", "current translation");
+    await recordStudyActivity(h.db, user, T0, "explain", "bank");
+    await recordStudyActivity(h.db, user, T0, "explain", "bank");
+    await recordStudyActivity(h.db, user, T0, "grammar", "7");
+    await recordStudyActivity(h.db, user, T0, "daily", "cards");
     const { week, activity, practice } = await progressReport(h.db, user, room, at(midnight));
     expect(week).toHaveLength(7);
     expect(week[0]).toEqual({ date: "2026-10-10", reviews: 0, started: 0, attempts: 0, correct: 0 });
@@ -103,8 +102,8 @@ describe("📊 progress", () => {
       // Даже ошибочная запись в списке участников личного словаря не даёт права на сводку.
       await joinRoom(h.db, { roomId: personal.id, userId: outsider.id, now: T0, makeCurrent: false });
       await recordTranslationAttempt(h.db, friend.id, true, T0);
-      await recordStudyActivity(h.db, friend, T0, "translate", "some sentence", 0);
-      await recordStudyActivity(h.db, friend, T0, "explain", "some word", 2);
+      await recordStudyActivity(h.db, friend, T0, "translate", "some sentence");
+      await recordStudyActivity(h.db, friend, T0, "explain", "some word");
       const botToken = "123:test-token";
       const app = createApp({ deps: h.deps, botToken });
       const headers = (telegramId: number) => ({

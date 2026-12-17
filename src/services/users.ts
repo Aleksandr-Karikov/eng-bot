@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { rooms, users, type User } from "../db/schema";
 import { isTimeZone } from "../time";
-import { withCombatLock } from "./combat-ledger";
+import { withReviewLock } from "./review-lock";
 
 /** Пояс новых пользователей. В схеме default остался Europe/Moscow: менять его в SQLite — пересоздавать таблицу. */
 export const DEFAULT_TIMEZONE = "Asia/Novosibirsk";
@@ -25,7 +25,7 @@ export interface TgUser {
 export type UserPatch = Partial<
   Pick<
     User,
-    "canDm" | "reminderTime" | "currentRoomId" | "lastReminderDate" | "modeEnRu" | "modeRuEn" | "modeCloze" | "modeSentence" | "modeListen" | "modeCollocation" | "modeDrill" | "modeBoss" | "cardHidden" | "voiceAccent" | "notifyDue" | "weeklyReport" | "captureKey" | "explainLimit" | "lastReportDate" | "lastDueNoticeAt" | "timezone" | "timezoneFromDevice" | "setTargetRoomId" | "newPerDay" | "activeLearningLimit" | "shareProgress"
+    "canDm" | "reminderTime" | "currentRoomId" | "lastReminderDate" | "modeEnRu" | "modeRuEn" | "modeCloze" | "modeSentence" | "modeListen" | "modeCollocation" | "modeDrill" | "cardHidden" | "voiceAccent" | "notifyDue" | "weeklyReport" | "captureKey" | "explainLimit" | "lastReportDate" | "lastDueNoticeAt" | "timezone" | "timezoneFromDevice" | "setTargetRoomId" | "newPerDay" | "activeLearningLimit" | "shareProgress"
   >
 >;
 
@@ -67,7 +67,7 @@ export async function updateUser(db: Db, id: number, patch: UserPatch): Promise<
 export async function setActiveLearningLimit(db: Db, userId: number, limit: number): Promise<User | undefined> {
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LEARNING_LIMIT) return undefined;
   // Смена предела и запись первого ответа используют одну блокировку.
-  return withCombatLock(db, () => updateUser(db, userId, { activeLearningLimit: limit }));
+  return withReviewLock(db, () => updateUser(db, userId, { activeLearningLimit: limit }));
 }
 
 /**
@@ -90,7 +90,7 @@ export async function setSourceOnce(db: Db, userId: number, source: string, now:
  * отличает настоящее значение от угаданного.
  *
  * Вместе с поясом человека двигается и пояс комнат, которые он создал: иначе комнаты, заведённые до
- * появления настоящего пояса, навсегда остались бы на догадке (у всех — Новосибирск), а их неделя босса
+ * появления настоящего пояса, навсегда остались бы на догадке (у всех — Новосибирск), а их учебная неделя
  * кончалась бы не тогда, когда кончается неделя у автора. Комнаты, у которых пояс уже разошёлся с
  * прежним поясом автора, не трогаем: значит его выбрали отдельно.
  */

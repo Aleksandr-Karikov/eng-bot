@@ -19,7 +19,6 @@ function ResultLine({ result }: { result: WordGuessResult }) {
         <Text className="hint">В прошлый раз · {attemptLabel(previous).toLowerCase()}</Text>
       )}
       {result.phrase && <Text lang="en" className="word-guess-phrase">{result.phrase}</Text>}
-      {Boolean(result.energy) && <Text className="word-guess-phrase">+{result.energy} ⚡ за объяснение</Text>}
     </>
   );
 }
@@ -118,14 +117,14 @@ export function WordGuessScreen({ onExit }: { onExit: () => void }) {
   const errorNotice = error && <Text className="danger" role="alert">{error}</Text>;
 
   return (
-    <div className="screen preview word-guess">
+    <div className="screen preview word-guess explain-screen">
       <header className="top">
-        <Title Component="h1" level="2" weight="2">Объясни слово</Title>
+        <h1>Объясни слово</h1>
         {current && <Text className="hint top-count">{results.length + (current.result ? 0 : 1)} из {total}</Text>}
       </header>
       {current ? (
         <>
-          <section className="word-guess-target" aria-label="Загаданное слово">
+          <section className="guess-term" aria-label="Загаданное слово">
             <Title level="1" weight="2" lang="en">{current.term}</Title>
             <Text className="hint">{current.translation}</Text>
           </section>
@@ -163,7 +162,7 @@ export function WordGuessScreen({ onExit }: { onExit: () => void }) {
                 </div>
               )}
               <Text className="hint">{current.turns.length === 0
-                ? "Опиши слово по-английски, не называя его."
+                ? "Помоги ИИ угадать слово. Опиши его по-английски, не называя напрямую."
                 : `Уточни, где употребляют слово или чем оно отличается от похожих. Осталось попыток: ${attemptLimit - current.turns.length}.`}</Text>
               <Textarea aria-label="Подсказка по-английски" lang="en" placeholder={current.turns.length ? "Уточни подсказку" : "It’s something you…"}
                 value={clue} maxLength={400} readOnly={busy} onChange={(event) => setClue(event.target.value)} />

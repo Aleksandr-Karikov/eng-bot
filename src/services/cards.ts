@@ -3,7 +3,7 @@ import { State } from "ts-fsrs";
 import type { Db } from "../db/client";
 import { cards, reviewLogs } from "../db/schema";
 import { newCard } from "../srs/srs";
-import { removeReviewHistory } from "./combat-ledger";
+import { removeReviewHistory } from "./review-lock";
 
 const CHUNK = 200;
 

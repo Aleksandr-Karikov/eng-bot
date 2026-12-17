@@ -29,9 +29,9 @@ export function Streak({ count }: { count: number }) {
   </span> : null;
 }
 
-export function DayRing({ value, target }: { value: number; target: number }) {
+export function DayRing({ value, target, label = "Карточки за день" }: { value: number; target: number; label?: string }) {
   const ticks = 120;
-  return <div className="day-ring" role="progressbar" aria-label="Разные карточки сегодня"
+  return <div className="day-ring" role="progressbar" aria-label={label}
     aria-valuemin={0} aria-valuemax={target} aria-valuenow={value}>
     <svg viewBox="0 0 260 260" aria-hidden="true">
       {Array.from({ length: ticks }, (_, i) =>
@@ -43,7 +43,7 @@ export function DayRing({ value, target }: { value: number; target: number }) {
       {Array.from({ length: target }, (_, i) =>
         <circle key={i} cx="130" cy="48" r="1.5" transform={`rotate(${i * 360 / target} 130 130)`} fill="var(--muted)" />)}
     </svg>
-    <div><b>{value}<small>/{target}</small></b><span>Карточки за день</span></div>
+    <div><b>{value}<small>/{target}</small></b><span>{label}</span></div>
   </div>;
 }
 

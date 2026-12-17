@@ -170,8 +170,6 @@ const deps: Deps = {
   youtube: existsSync(config.youtubePython) ? new TranscriptSubtitles(config.youtubePython, "tools/youtube/transcript.py") : undefined,
   images,
   pictures,
-  // 🐉 Рубильник режима: BOSS_ENABLED=0 выключает босса всем сразу, не трогая личные настройки.
-  bossEnabled: config.bossEnabled,
   botUsername: bot.botInfo.username,
   // Собрано здесь, где всё известно, и только из того, что можно показывать: в `config` лежат ключи.
   status: {
@@ -201,7 +199,6 @@ const deps: Deps = {
       urlSet: Boolean(config.appUrl),
       ...(config.capturePort ? { capturePort: config.capturePort } : {}),
     },
-    games: { boss: config.bossEnabled },
   },
 };
 let captureServer: Server | undefined;
@@ -258,8 +255,6 @@ const stopReminders = startReminderLoop({
   notifier,
   now,
   appUrl,
-  // Рубильник нужен и фоновым поздравлениям: выключившим режим не пишем про босса в личку.
-  bossEnabled: config.bossEnabled,
   // Пути для уборки (E29): кэш озвучки и голосовые записи.
   audioDir: resolve("data/audio"),
   voiceSamplesDir: deps.voiceSamplesDir,

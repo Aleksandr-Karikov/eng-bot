@@ -47,7 +47,6 @@ export const COMMANDS = [
   { command: "talk", description: "Поговорить по-английски с разбором" },
   { command: "pron", description: "Проверить произношение голосовым" },
   { command: "stats", description: "Прогресс твой и друзей" },
-  { command: "boss", description: "Босс недели: цель комнаты боем" },
   { command: "grammar", description: "Грамматика: темы и упражнения" },
   { command: "lang", description: "Язык: английский или корейский" },
   { command: "settings", description: "Настройки" },

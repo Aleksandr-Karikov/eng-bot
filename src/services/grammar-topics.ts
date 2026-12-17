@@ -4,7 +4,6 @@ import { grammarExercises, grammarProgress, grammarTopics, type GrammarExercise,
 import { recordMistakes } from "./mistakes";
 import { recordStudyActivity } from "./study-activities";
 import { getUser } from "./users";
-import { bossEnabled } from "./boss";
 import { GRAMMAR_TOPICS } from "../grammar";
 
 /**
@@ -73,7 +72,6 @@ export interface AnswerResult {
   done: number;
   total: number;
   passed: boolean;
-  energy: number;
 }
 
 /**
@@ -250,7 +248,7 @@ export async function grammarExerciseWithTopic(db: Db, exerciseId: number) {
  */
 export async function answerExercise(
   db: Db,
-  input: { userId: number; exerciseId: number; answer: string; now: Date; globalBossEnabled?: boolean },
+  input: { userId: number; exerciseId: number; answer: string; now: Date },
 ): Promise<AnswerResult | undefined> {
   const [exercise] = await db.select().from(grammarExercises).where(eq(grammarExercises.id, input.exerciseId));
   if (!exercise) return undefined;
@@ -286,15 +284,13 @@ export async function answerExercise(
   } else {
     await db.insert(grammarProgress).values({ userId: input.userId, topicId: exercise.topicId, done, streak, passed, updatedAt: input.now });
   }
-  let energy = 0;
   if (correct) {
     const user = await getUser(db, input.userId);
     if (user) {
-      const reward = bossEnabled(user, input.globalBossEnabled) ? 2 : 0;
-      if (await recordStudyActivity(db, user, input.now, "grammar", String(exercise.id), reward)) energy = reward;
+      await recordStudyActivity(db, user, input.now, "grammar", String(exercise.id));
     }
   }
-  return { correct, answer: correctAnswer, why: exercise.why, done, total, passed, energy };
+  return { correct, answer: correctAnswer, why: exercise.why, done, total, passed };
 }
 
 /** Данные для подсказки модели: что спросить, когда человек нажал «почему так». */

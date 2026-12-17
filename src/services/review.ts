@@ -1,15 +1,10 @@
-import { HUNTER_RELICS, MOBS } from "../combat-mobs";
-import { KNOW_STAGE, answerWeight, againStreak, damageSkill } from "./goals";
-import { damageBalanceDeci, mobClaims, mobHuntWeeks, withCombatLock } from "./combat-ledger";
-import { latestDigestMoment, roomTimeZone } from "./digest";
-import { bossOf, weeklyOpponent } from "./boss";
-import { getRoom } from "./rooms";
-import { streakBuff } from "./streak-buff";
+import { KNOW_STAGE } from "./goals";
+import { withReviewLock } from "./review-lock";
 import { and, asc, eq, gte, isNull, lt, lte, ne, notExists, or, desc, count, inArray, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { State } from "ts-fsrs";
 import type { Db } from "../db/client";
-import { cards, combatArchive, reviewLogs, words, users, type CardRow, type Word } from "../db/schema";
+import { cards, reviewLogs, words, users, type CardRow, type Word } from "../db/schema";
 import { localMoment, localParts, nextDate } from "../time";
 import { DEFAULT_NEW_PER_DAY, DEFAULT_TIMEZONE } from "./users";
 import { review, type Answer } from "../srs/srs";
@@ -218,54 +213,11 @@ interface BeforeAnswer {
   relearning?: { limit: number | null; priority: number; savedPriority: number };
 }
 
-/**
- * Урон ответа. Глобальный рубильник `BOSS_ENABLED` сюда НЕ передаётся намеренно.
- *
- * Он управляет только показом режима (вкладка, /boss, строка под «Готово»). Числа при его выключении
- * обязаны остаться прежними — это обещание ранбука, и на нём держится возможность снять игру без
- * последствий. Раньше флаг просачивался сюда и гасил бонусы (реликвии, серия дней) и флаг `banked`:
- * ответ того же человека давал 21 HP при включённом режиме и 20 при выключенном, а недельный прогресс
- * от выключения удваивался (E7). Личная настройка `modeBoss` остаётся: она про выбор человека.
- */
-async function reviewDamage(db: Db, userId: number, roomId: number | null | undefined, answer: Answer, now: Date, cardId: number, stage?: string) {
-  const [user] = await db.select().from(users).where(eq(users.id, userId));
-  const active = user?.modeBoss === true;
-  const skill = damageSkill(stage);
-  // Комната нужна и для недели (пояс комнаты), и для бонуса Дракона — читаем один раз.
-  const room = active && roomId != null ? await getRoom(db, roomId) : undefined;
-  const week = active && skill && room ? latestDigestMoment(now, roomTimeZone(room)) : undefined;
-  const [weeks, claims, streak] = await Promise.all([
-    active ? mobHuntWeeks(db, userId) : 0,
-    week ? mobClaims(db, userId, week.date) : [],
-    active ? streakBuff(db, user, now, true) : undefined,
-  ]);
-  const bonus = claims.some((claim) => MOBS.some((mob) => mob.id === claim.target && mob.skill === skill));
-  const listen = (user?.upgradeListen ?? 0) + Number(bonus && skill === "listen");
-  const writing = (user?.upgradeWriting ?? 0) + Number(bonus && skill === "writing");
-  const relicPercent = HUNTER_RELICS
-    .filter((relic) => weeks >= relic.weeks && (relic.skill === "all" || relic.skill === skill))
-    .reduce((sum, relic) => sum + relic.percent, 0);
-  // 🐉 Дракон усиливает диктанты, пока он в ярости. Фаза — про ТЕКУЩЕГО босса: с ладдером боёв за неделю
-  // несколько, и «ярость» наступает у каждого своя, поэтому бонус доступен в каждом раунде, а не только
-  // в первом. Противник берётся первого раунда недели — механика Дракона принадлежит неделе.
-  let dragonBonus = 0;
-  if (skill === "listen" && week && room) {
-    if (weeklyOpponent(week.at).id === "dragon" && (await bossOf(db, room, now)).phase === "furious") dragonBonus = 20;
-  }
-  // Затухание за серию «Забыл»: без него FSRS отдаёт карточку через минуту, и она кормит босса вечно.
-  const again = answer === "again" ? await againStreak(db, cardId, now) : 1;
-  return {
-    damageDeci: Math.round(answerWeight(answer, stage, user?.upgradeDamage ?? 0, listen, writing, relicPercent + dragonBonus + (streak?.percent ?? 0), again) * 10),
-    // Назначение награды фиксируется в записи ответа. Старые ответы сохраняют свой вклад.
-    banked: active,
-  };
-}
-
 type RecordAnswerInput = { userId: number; cardId: number; expectedReps: number; answer: Answer; now: Date; stage?: string; extra?: boolean; recallKey?: string };
-type RecordedAnswer = { result: "ok" | "stale" | "waiting"; damage: number; energy?: number };
+type RecordedAnswer = { result: "ok" | "stale" | "waiting" };
 
 export function recordAnswer(db: Db, input: RecordAnswerInput): Promise<RecordedAnswer> {
-  return withCombatLock(db, () => saveAnswer(db, input));
+  return withReviewLock(db, () => saveAnswer(db, input));
 }
 
 async function saveAnswer(db: Db, input: RecordAnswerInput): Promise<RecordedAnswer> {
@@ -273,7 +225,7 @@ async function saveAnswer(db: Db, input: RecordAnswerInput): Promise<RecordedAns
     .select()
     .from(cards)
     .where(and(eq(cards.id, input.cardId), eq(cards.userId, input.userId)));
-  if (!card || card.reps !== input.expectedReps) return { result: "stale", damage: 0 };
+  if (!card || card.reps !== input.expectedReps) return { result: "stale" };
   // Другой экран мог занять место или заменить эту карточку после загрузки очереди.
   const selection = input.stage !== KNOW_STAGE && (input.answer === "again" || !isLearned(card))
     ? await learningSelection(db, input.userId)
@@ -283,13 +235,12 @@ async function saveAnswer(db: Db, input: RecordAnswerInput): Promise<RecordedAns
   const outside = selection && card.state === State.New && selection.active.length >= selection.limit && !inSelection;
   const extra = input.extra && card.due <= input.now;
   if (selection) {
-    if (!extra && (outside || deferred)) return { result: "waiting", damage: 0 };
+    if (!extra && (outside || deferred)) return { result: "waiting" };
     if (!extra && card.state === State.New && (await newPortion(db, input.userId, input.now)).left === 0) {
-      return { result: "waiting", damage: 0 };
+      return { result: "waiting" };
     }
   }
-  const [word] = await db.select({ usefulness: words.usefulness, roomId: words.roomId }).from(words).where(eq(words.id, card.wordId));
-  const damage = await reviewDamage(db, card.userId, word?.roomId, input.answer, input.now, card.id, input.stage);
+  const [word] = await db.select({ usefulness: words.usefulness }).from(words).where(eq(words.id, card.wordId));
   const next = review(card.fsrs, input.answer, input.now, word?.usefulness ?? null);
   const graduated = isLearned(next) || isSpacedReview(next) || input.stage === KNOW_STAGE;
   // Короткий интервал после самостоятельного повтора возвращает слово в подборку.
@@ -314,14 +265,14 @@ async function saveAnswer(db: Db, input: RecordAnswerInput): Promise<RecordedAns
       : {}),
   };
   // Две записи — одно состояние. Раньше `UPDATE cards` и `INSERT review_logs` шли порознь: падение
-  // между ними сдвигало расписание повторений, но теряло урон, ленту боя, отмену и статистику —
+  // между ними сдвигало расписание повторений, но теряло отмену и статистику —
   // карточка «переехала», а ответа как будто не было (E28).
   //
   // Транзакция здесь СИНХРОННАЯ и намеренно: `better-sqlite3` — синхронный драйвер, его транзакция
   // не умеет ждать `async`-колбэк и молча коммитит всё, что успело выполниться. Проверено пробой:
   // `await db.transaction(async (tx) => …)` с исключением внутри оставлял и `reps = 5`, и запись
   // в `review_logs`, то есть не откатывал ничего. Поэтому внутри — только синхронные `.run()`/`.all()`,
-  // а всё, что требует `await` (урон, чтение слова), посчитано до входа.
+  // а всё, что требует `await` (чтение слова), посчитано до входа.
   //
   // Условное обновление «если reps всё ещё прежний» осталось: два почти одновременных ответа
   // не засчитаются дважды — второй увидит, что карточку уже обновили.
@@ -332,7 +283,7 @@ async function saveAnswer(db: Db, input: RecordAnswerInput): Promise<RecordedAns
       .where(and(eq(cards.id, card.id), eq(cards.reps, input.expectedReps)))
       .returning({ id: cards.id })
       .all();
-    if (!updated.length) return { result: "stale" as const, damage: 0 };
+    if (!updated.length) return { result: "stale" as const };
     if (returning && shift > 0) {
       // Вставляем слово после активных и перед отложенными, сохраняя места текущих карточек.
       tx.update(cards).set({ learningPriority: sql`${cards.learningPriority} + ${shift}` })
@@ -343,15 +294,13 @@ async function saveAnswer(db: Db, input: RecordAnswerInput): Promise<RecordedAns
         userId: card.userId,
         cardId: card.id,
         rating: input.answer,
-        ...damage,
         stage: input.stage ?? null,
         recallKey: input.recallKey,
         reviewedAt: input.now,
         before: JSON.stringify(before),
       })
       .run();
-    const amount = damage.damageDeci / 10;
-    return { result: "ok" as const, damage: amount, energy: damage.banked ? amount : undefined };
+    return { result: "ok" as const };
   });
   return outcome;
 }
@@ -365,7 +314,7 @@ export async function answerCard(db: Db, input: Parameters<typeof recordAnswer>[
  * Только если после него карточку больше не оценивали (иначе отмена перепутала бы историю). undefined — нечего отменять.
  */
 export async function undoAnswer(db: Db, input: { userId: number; cardId: number }): Promise<{ rating: Answer } | undefined> {
-  return withCombatLock(db, () => undoRecordedAnswer(db, input));
+  return withReviewLock(db, () => undoRecordedAnswer(db, input));
 }
 
 async function undoRecordedAnswer(db: Db, input: { userId: number; cardId: number }) {
@@ -376,7 +325,6 @@ async function undoRecordedAnswer(db: Db, input: { userId: number; cardId: numbe
     .orderBy(desc(reviewLogs.id))
     .limit(1);
   if (!log?.before) return undefined;
-  if (log.banked && (await damageBalanceDeci(db, input.userId)) < (log.damageDeci ?? 0)) return undefined;
   const before = JSON.parse(log.before) as BeforeAnswer;
   const { relearning } = before;
   const [restored] = await db
@@ -388,9 +336,7 @@ async function undoRecordedAnswer(db: Db, input: { userId: number; cardId: numbe
         learningPriority: sql`case when ${cards.learningPriority} = ${relearning.savedPriority} then ${relearning.priority} else ${cards.learningPriority} end`,
       } : {}),
     })
-    .where(and(eq(cards.id, input.cardId), eq(cards.userId, input.userId), eq(cards.reps, before.reps + 1), notExists(
-      db.select({ id: combatArchive.reviewId }).from(combatArchive).where(eq(combatArchive.reviewId, log.id)),
-    )))
+    .where(and(eq(cards.id, input.cardId), eq(cards.userId, input.userId), eq(cards.reps, before.reps + 1)))
     .returning({ id: cards.id });
   if (!restored) return undefined;
   await db.delete(reviewLogs).where(eq(reviewLogs.id, log.id));

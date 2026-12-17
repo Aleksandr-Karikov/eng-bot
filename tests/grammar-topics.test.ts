@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { combatArchive, combatSpends, grammarExercises, grammarProgress, grammarTopics, mistakes, usageCounters, words } from "../src/db/schema";
+import { studyActivities, grammarExercises, grammarProgress, grammarTopics, mistakes, usageCounters, words } from "../src/db/schema";
 import { createRoom } from "../src/services/rooms";
-import { goalProgress } from "../src/services/goals";
-import { bossFeed } from "../src/services/boss";
-import { damageBalanceDeci } from "../src/services/combat-ledger";
 import { QUOTAS } from "../src/services/limits";
 import type { DailyTasksState } from "../src/services/study-activities";
 import { updateUser } from "../src/services/users";
@@ -327,7 +324,7 @@ describe("📘 /grammar in the bot", () => {
   });
 });
 
-describe("🔗 grammar is wired into mistakes and energy", () => {
+describe("🔗 grammar is wired into mistakes and daily tasks", () => {
   it("records a wrong answer in the shared mistake list with the topic's category", async () => {
     const h = botHarness();
     const user = await makeUser(h.db, 1, "Alice");
@@ -352,60 +349,19 @@ describe("🔗 grammar is wired into mistakes and energy", () => {
     expect(await h.db.select().from(mistakes).where(eq(mistakes.userId, user.id))).toHaveLength(0);
   });
 
-  it("adds energy once per correct exercise and local day", async () => {
+  it("counts progress once per correct exercise and local day", async () => {
     const h = botHarness();
     const user = await makeUser(h.db, 1, "Alice");
-    const room = await createRoom(h.db, { name: "R", createdBy: user.id, now: T0 });
     const topic = await seed(h);
     const [first] = await h.db.select().from(grammarExercises).where(eq(grammarExercises.topicId, topic.id));
 
     const answer = (text: string, now = T0) => answerExercise(h.db, { userId: user.id, exerciseId: first.id, answer: text, now });
-    expect((await answer("мимо"))?.energy).toBe(0);
-    expect((await answer(first.answer))?.energy).toBe(2);
-    expect((await answer(first.answer))?.energy).toBe(0);
-    expect((await answer(first.answer, at(DAY)))?.energy).toBe(2);
-    expect(await damageBalanceDeci(h.db, user.id)).toBe(40);
-    expect(await h.db.select().from(combatSpends).where(eq(combatSpends.roomId, room.id))).toHaveLength(0);
-  });
-
-  it("gives no energy when the player's or global boss mode is off", async () => {
-    const h = botHarness();
-    const user = await makeUser(h.db, 1, "Alice");
-    await updateUser(h.db, user.id, { modeBoss: false });
-    const topic = await seed(h);
-    const [first, second] = await h.db.select().from(grammarExercises).where(eq(grammarExercises.topicId, topic.id));
-    const result = await answerExercise(h.db, { userId: user.id, exerciseId: first.id, answer: first.answer, now: T0 });
-    expect(result).toMatchObject({ correct: true, done: 1, energy: 0 });
-    await updateUser(h.db, user.id, { modeBoss: true });
-    const globalOff = await answerExercise(h.db, {
-      userId: user.id, exerciseId: second.id, answer: second.answer, now: T0, globalBossEnabled: false,
-    });
-    expect(globalOff).toMatchObject({ correct: true, done: 2, energy: 0 });
-    expect(await damageBalanceDeci(h.db, user.id)).toBe(0);
-  });
-
-  it("keeps legacy grammar hits in the feed when new answers add energy", async () => {
-    const h = botHarness();
-    const user = await makeUser(h.db, 1, "Alice");
-    const room = await createRoom(h.db, { name: "R", createdBy: user.id, now: T0 });
-    const topic = await seed(h);
-    const [first] = await h.db.select().from(grammarExercises).where(eq(grammarExercises.topicId, topic.id));
-    await h.db.insert(combatArchive).values({ reviewId: 1, userId: user.id, damageDeci: 700 });
-    await h.db.insert(combatSpends).values([
-      { userId: user.id, roomId: room.id, target: "boss", requestId: `grammar:${user.id}:999`, damageDeci: 20, at: T0 },
-      { userId: user.id, roomId: room.id, target: "boss", requestId: "old-attack", damageDeci: 100, at: T0 },
-      { userId: user.id, roomId: room.id, target: "boss", requestId: "paid-attack", damageDeci: 100, bossDamageDeci: 180, at: T0 },
-      { userId: user.id, target: "golem", requestId: "mob-attack", damageDeci: 300, at: T0 },
-    ]);
-    expect(await damageBalanceDeci(h.db, user.id)).toBe(200);
-
-    const result = await answerExercise(h.db, { userId: user.id, exerciseId: first.id, answer: first.answer, now: T0 });
-    expect(result?.energy).toBe(2);
-    const [strike] = await h.db.select().from(combatSpends).where(eq(combatSpends.requestId, `grammar:${user.id}:${first.id}`));
-    expect(strike).toBeUndefined();
-    expect(await damageBalanceDeci(h.db, user.id)).toBe(220);
-    expect((await goalProgress(h.db, room, T0)).done).toBe(30);
-    expect((await bossFeed(h.db, room, T0)).byUser).toEqual([{ name: "Alice", damage: 30 }]);
+    await answer("мимо");
+    expect(await h.db.select().from(studyActivities)).toHaveLength(0);
+    await answer(first.answer);
+    await answer(first.answer);
+    await answer(first.answer, at(DAY));
+    expect(await h.db.select().from(studyActivities)).toHaveLength(2);
   });
 });
 
@@ -436,7 +392,7 @@ describe("📱 grammar in the Mini App", () => {
     expect(one.topic.exercises[0]).not.toHaveProperty("answer");
   });
 
-  it("checks an answer on the server and adds energy", async () => {
+  it("checks an answer on the server without energy", async () => {
     const { h, app, headers, user } = await appHarness();
     const room = await createRoom(h.db, { name: "R", createdBy: user.id, now: T0 });
     await updateUser(h.db, user.id, { currentRoomId: room.id });
@@ -447,7 +403,7 @@ describe("📱 grammar in the Mini App", () => {
       const res = await app.request("/api/grammar/answer", {
         method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body),
       });
-      return res.json() as Promise<{ result: { correct: boolean; answer: string; why: string; done: number; energy: number } }>;
+      return res.json() as Promise<{ result: { correct: boolean; answer: string; why: string; done: number } }>;
     };
 
     // Ошибка на первом упражнении: разбор показан, счётчик не продвинулся.
@@ -458,11 +414,11 @@ describe("📱 grammar in the Mini App", () => {
     const second = (await h.db.select().from(grammarExercises).where(eq(grammarExercises.topicId, topic.id)))[1];
     const right = await post({ exerciseId: second.id, answer: second.answer });
     expect(right.result.correct).toBe(true);
-    expect(right.result.energy).toBe(2);
+    expect(right.result).not.toHaveProperty("energy");
   });
 
   it("asks the tutor about the specific exercise, preserves retry, and respects the daily quota", async () => {
-    const { h, app, headers, user } = await appHarness();
+    const { h, app, headers } = await appHarness();
     h.setNow(T0);
     const topic = await seed(h);
     const [exercise] = await h.db.select().from(grammarExercises).where(eq(grammarExercises.topicId, topic.id));
@@ -486,12 +442,10 @@ describe("📱 grammar in the Mini App", () => {
     await h.db.update(usageCounters).set({ count: QUOTAS.grammar_ask.limit }).where(eq(usageCounters.kind, "grammar_ask"));
     expect((await ask(body)).status).toBe(429);
     expect(tutor).toHaveBeenCalledTimes(2);
-    expect(await damageBalanceDeci(h.db, user.id)).toBe(0);
   });
 
-  it("rewards three distinct correct grammar answers on the same local day", async () => {
-    const { h, app, headers, user } = await appHarness();
-    h.deps.bossEnabled = true;
+  it("counts three distinct correct grammar answers on the same local day", async () => {
+    const { h, app, headers } = await appHarness();
     h.setNow(T0);
     const topic = await seed(h);
     const tasks = async () => (await (await app.request("/api/daily-tasks", { headers })).json()) as DailyTasksState;
@@ -503,26 +457,19 @@ describe("📱 grammar in the Mini App", () => {
       .where(eq(grammarExercises.topicId, topic.id)).orderBy(grammarExercises.position);
     const answer = (exercise: typeof first, text = exercise.answer) =>
       post("/api/grammar/answer", { exerciseId: exercise.id, answer: text });
-    const day = (await tasks()).day;
-    const claim = () => post("/api/daily-tasks/claim", { id: "grammar", day });
 
     await app.request(`/api/grammar/${topic.id}`, { headers });
     await answer(first, "ошибка");
-    expect(await grammarTask()).toMatchObject({ progress: 0, claimed: false });
+    expect(await grammarTask()).toMatchObject({ progress: 0 });
     await answer(first);
     await answer(first);
     await answer(second);
     expect(await grammarTask()).toMatchObject({ progress: 2 });
-    expect((await claim()).status).toBe(409);
     await answer(third);
-    expect(await grammarTask()).toMatchObject({ progress: 3, claimed: false });
-    expect((await claim()).status).toBe(200);
-    expect((await claim()).status).toBe(200);
-    expect(await grammarTask()).toMatchObject({ progress: 3, claimed: true });
-    expect(await damageBalanceDeci(h.db, user.id)).toBe(160);
+    expect(await grammarTask()).toMatchObject({ progress: 3 });
 
     h.setNow(at(DAY));
-    expect(await grammarTask()).toMatchObject({ progress: 0, claimed: false });
+    expect(await grammarTask()).toMatchObject({ progress: 0 });
   });
 
   it("rejects a missing or unknown exercise instead of failing silently", async () => {

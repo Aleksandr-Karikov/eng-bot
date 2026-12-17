@@ -64,7 +64,7 @@ export async function collectDailyTasksNotices(db: Db, now: Date) {
     const { date, time } = localParts(user.timezone, now);
     // После сбоя можно догнать отправку в течение часа после полудня.
     if (!time.startsWith("12:") || user.lastDailyTasksNoticeDate === date) continue;
-    const { tasks } = await dailyTasks(db, user, now, false);
+    const { tasks } = await dailyTasks(db, user, now);
     const completed = tasks.filter(({ progress, target }) => progress >= target).length;
     if (completed < tasks.length) notices.push({ user, date, completed, total: tasks.length });
   }

@@ -49,8 +49,8 @@ describe("📚 Mini App API", () => {
     const cardGoal = (progress: number) => ({ daily: { tasks: expect.arrayContaining([expect.objectContaining({ id: "cards", progress })]) } });
     expect(await today()).toMatchObject({ ...cardGoal(0), streak: 0, me: { due: { fresh: 1 } } });
     const answer = (body: object) => app.request("/api/answer", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) });
-    expect(await (await answer({ cardId: queue[0].cardId, reps: 0, answer: "good", stage: "en_ru" })).json()).toEqual({ ok: true, result: "ok", damage: 2, energy: 2 });
-    expect(await (await answer({ cardId: queue[0].cardId, reps: 0, answer: "good", stage: "en_ru" })).json()).toEqual({ ok: true, result: "stale", damage: 0 });
+    expect(await (await answer({ cardId: queue[0].cardId, reps: 0, answer: "good", stage: "en_ru" })).json()).toEqual({ ok: true, result: "ok" });
+    expect(await (await answer({ cardId: queue[0].cardId, reps: 0, answer: "good", stage: "en_ru" })).json()).toEqual({ ok: true, result: "stale" });
     expect(await today()).toMatchObject({ ...cardGoal(1), streak: 1 });
     const summary = await (await app.request("/api/queue?summary=1", { headers: auth })).json();
     expect(summary.goal.progress).toBe(1);
@@ -62,7 +62,7 @@ describe("📚 Mini App API", () => {
     expect(await today()).toMatchObject({ ...cardGoal(0), streak: 0 });
     expect(await h.db.select().from(reviewLogs)).toEqual([]);
     expect((await undo()).status).toBe(409);
-    expect(await (await answer({ cardId: queue[0].cardId, reps: 0, answer: "again", stage: "en_ru" })).json()).toEqual({ ok: true, result: "ok", damage: 1, energy: 1 });
+    expect(await (await answer({ cardId: queue[0].cardId, reps: 0, answer: "again", stage: "en_ru" })).json()).toEqual({ ok: true, result: "ok" });
     void cards;
   });
 
@@ -333,7 +333,7 @@ describe("📚 Mini App API", () => {
         headers: { ...auth, "content-type": "application/json" },
         body: JSON.stringify({ cardId: hard[0].cardId, reps: hard[0].reps, answer: "again", stage: "en_ru", practice: true }),
       });
-      expect(await res.json()).toEqual({ ok: true, result: "practice", damage: 0 });
+      expect(await res.json()).toEqual({ ok: true, result: "practice" });
       expect(await h.db.select().from(reviewLogs)).toEqual([]);
     });
   });
@@ -348,5 +348,30 @@ describe("📚 Mini App API", () => {
     expect(await res.json()).toEqual({ ok: true, mnemonic: "новая" });
     expect(mnemonics).toHaveBeenCalledWith([{ term: "bank", translation: "берег", instead: "старая" }]);
     expect((await h.db.select().from(words))[0].mnemonic).toBe("новая");
+  });
+});
+
+describe("занятия без босса", () => {
+  it("закрывает старые маршруты и убирает игровые настройки", async () => {
+    const { app, auth } = await setup();
+    for (const path of ["/api/me", "/api/settings", "/api/daily-tasks"]) {
+      const res = await app.request(path, { headers: auth });
+      expect(res.status).toBe(200);
+      expect(await res.text()).not.toMatch(/"(boss|bankDamage|reward|claimed|canClaim)"/);
+    }
+    for (const path of ["boss", "boss/attack", "boss/attack/move", "boss/combat", "boss/upgrade", "daily-tasks/claim"]) {
+      const res = await app.request("/api/" + path, { method: path === "boss" ? "GET" : "POST", headers: auth });
+      expect(res.status).toBe(404);
+    }
+  });
+
+  it("показывает учебные цели без игры в боте", async () => {
+    const { h } = await setup();
+    for (const command of ["/help", "/settings", "/goal", "/stats"]) {
+      await h.bot.handleUpdate(h.message(100, command));
+    }
+    const replies = JSON.stringify(h.calls.map(call => call.payload));
+    expect(replies).toContain("ответов");
+    expect(replies).not.toMatch(/босс|\/boss|\/upgrade|🐉| HP/i);
   });
 });

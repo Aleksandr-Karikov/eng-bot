@@ -75,10 +75,11 @@ export function AddWord({ onExit, initialText = "", context, personal = false, o
   );
 
   return (
-    <List>
+    <List className="word-form">
+      {!personal && <h1 className="page-title">Новое слово</h1>}
       {personal && <div className="form-buttons"><Button mode="plain" disabled={Boolean(draft && busy)} onClick={onExit}>К переводу</Button></div>}
       {!draft ? (
-        <Section header={personal ? "В личный словарь" : "Новое слово"} footer={personal
+        <Section header={personal ? "В личный словарь" : undefined} footer={personal
           ? "Впиши или поправь английское слово или фразу."
           : studyLanguage().code === "en" ? "Слово или фразу, можно с переводом через тире: bank — берег. Можно по-русски — подберу английское." : `Слово или фразу, можно с переводом через тире. Можно по-русски — подберу ${studyLanguage().neut}.`}>
           <Input

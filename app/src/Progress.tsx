@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { getFriendProgress, getProgress, setProgressSharing, type FriendProgress, type Progress } from "./api";
 import { useBackButton } from "./telegram";
 import { RecallResults } from "./Recall";
-import { IconChevronDown } from "./icons";
+import { IconChevronDown, IconLock } from "./icons";
 import { Streak } from "./Today";
 import { LessonButton } from "./LessonButton";
 
@@ -62,6 +62,15 @@ export function ProgressScreen({ onExit }: { onExit: () => void }) {
           <WeekOverview data={data} />
           {data.recall && <RecallResults summary={data.recall} />}
           {data.skills && <SkillMap profile={data.skills} />}
+          <details className="learning-awards">
+            <summary>Мои достижения · {data.trophies.total} из {data.trophies.of}</summary>
+            {data.trophies.earned.map(({ def, count }) => (
+              <div key={def.kind}><b>{def.emoji} {def.title}{count > 1 && ` ×${count}`}</b><small>{def.how}</small></div>
+            ))}
+            {data.trophies.remaining.map(def => (
+              <div key={def.kind}><b><IconLock size={15} /> {def.title}</b><small>{def.how}</small></div>
+            ))}
+          </details>
           <details className="practice-details chart-details">
             <summary>Все графики и статистика<IconChevronDown /></summary>
             <ActivityCharts days={data.activity} practice={data.practice} />
@@ -255,7 +264,7 @@ function PersonalDetails({ data }: { data: Progress }) {
       </Section>
 
       {data.goal && (
-        <Section header={`🎯 Цель «${data.goal.room}» на неделю`} footer={data.goal.auto ? "Цель одна для всех — 100 HP. Своя — /goal в группе." : undefined}>
+        <Section header={`🎯 Цель «${data.goal.room}» на неделю`} footer={data.goal.auto ? "Засчитывается каждый ответ на карточку. Изменить цель можно через /goal." : undefined}>
           <div className="goal">
             <Text weight="2">
               {data.goal.done} / {data.goal.target} {plural(data.goal.target, "ответ", "ответа", "ответов")}

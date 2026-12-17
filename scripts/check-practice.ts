@@ -55,6 +55,18 @@ try {
     await click(label);
   };
   await page.setViewport({ width: 320, height: 690 });
+  await page.goto(origin + "/app/?tab=boss");
+  await page.waitForSelector(".day-ring");
+  await menu("Слова");
+  await page.waitForSelector(".word-list-control");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.type(".word-search", "неохот");
+  await page.click(".word-list-control");
+  await page.waitForSelector(".word-head");
+  await menu("Настройки");
+  await page.waitForSelector(".settings-list");
+  assert.doesNotMatch(await page.$eval(".settings-list", el => el.textContent), /босс/i);
+  await menu("Сегодня");
   await page.goto(origin + "/app/");
   await page.waitForSelector(".day-ring");
   assert.equal(await page.$eval(".day-ring", el => el.getAttribute("aria-valuenow")), "0");
@@ -99,7 +111,8 @@ try {
   assert.equal(await page.$eval(".top-count", el => el.textContent), "1 / 12");
   await page.waitForSelector(".card-reveal-content", { visible: true });
   await menu("Задания на день");
-  await click("К заданию");
+  await page.waitForSelector(".task-list button", { visible: true });
+  await page.click(".task-list button");
   await page.waitForSelector(".card-spoiler", { visible: true });
   for (let n = 0; n < 10; n++) {
     await click("Показать ответ");
@@ -139,6 +152,11 @@ try {
   await click("Прогресс");
   await page.waitForSelector(".rhythm-week");
   assert.equal(await page.$$(".week-plot > div").then(items => items.length), 7);
+  await page.$eval(".learning-awards summary", el => el.scrollIntoView({ block: "center" }));
+  await page.click(".learning-awards summary");
+  await page.waitForSelector(".learning-awards[open] small", { visible: true });
+  await page.click(".learning-awards summary");
+  await page.$eval(".chart-details summary", el => el.scrollIntoView({ block: "center" }));
   await page.click(".chart-details summary");
   await page.waitForSelector(".progress-period", { visible: true });
   await click("Перевод");

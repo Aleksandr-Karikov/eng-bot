@@ -110,12 +110,6 @@ export const IconHeadphones = (p: IconProps) => (
   </Svg>
 );
 
-export const IconShield = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6l7-3zM12 8v7m-3-3h6" />
-  </Svg>
-);
-
 export const IconChart = (p: IconProps) => (
   <Svg {...p}>
     <path d="M4 4v16h16M8 15v-3m5 3V8m5 7V5" />
@@ -218,10 +212,6 @@ export const IconMic = (p: IconProps) => (
     <rect x="9" y="2" width="6" height="13" rx="3" />
     <path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3" />
   </Svg>
-);
-
-export const IconBolt = (p: IconProps) => (
-  <Svg {...p}><path d="M14 2 4 14h7l-1 8 10-12h-7z" fill="currentColor" /></Svg>
 );
 
 export const IconHome = (p: IconProps) => (

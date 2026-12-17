@@ -29,8 +29,6 @@ export type Cb =
   /** «Что такое …?» — перевод незнакомого слова из вопроса по ошибкам. */
   | { k: "drillWord"; id: number }
   | { k: "drillMode" }
-  | { k: "bossMode" }
-  | { k: "bossHits" }
   /** 📘 Темы грамматики: список, тема и ответ на упражнение. */
   | { k: "grammar" }
   | { k: "grammarTopic"; topicId: number }
@@ -154,8 +152,6 @@ export function encodeCb(cb: Cb): string {
     case "drillPick": return `q:${cb.qid}:${cb.index}`;
     case "drillWord": return `qw:${cb.id}`;
     case "drillMode": return "md";
-    case "bossMode": return "bm";
-    case "bossHits": return "bh";
     case "grammar": return "gr";
     case "grammarTopic": return `gt:${cb.topicId}`;
     case "grammarQuestion": return `gq:${cb.exerciseId}`;
@@ -279,8 +275,6 @@ export function decodeCb(data: string): Cb | null {
       return id !== null ? { k: "drillWord", id } : null;
     }
     case "md": return { k: "drillMode" };
-    case "bm": return { k: "bossMode" };
-    case "bh": return { k: "bossHits" };
     case "gr": return { k: "grammar" };
     case "gt": {
       const topicId = int(a);

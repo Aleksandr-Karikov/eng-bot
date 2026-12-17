@@ -1,4 +1,4 @@
-import { Button, Cell, Chip, Input, List, Placeholder, Section, Spinner } from "@telegram-apps/telegram-ui";
+import { Button, Cell, List, Placeholder, Section, Spinner } from "@telegram-apps/telegram-ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getWords, type WordStatus } from "./api";
 import { WordPage } from "./WordPage";
@@ -112,39 +112,39 @@ export function Words({ initialFilter, onExit, onSets, onSettings }: {
   return (
     <List className="word-list">
       {back}
+      <h1 className="page-title">Слова</h1>
+      <input type="search" className="word-search" aria-label="Поиск слов" placeholder="Найти слово или перевод"
+        value={query} onChange={(e) => setQuery(e.target.value)} />
       {!learning && <div className="form-buttons add-word">
         <Button size="m" stretched onClick={() => setAdding(true)}>
           <ButtonIcon>
             <IconPlus size={18} />
-            Добавить слово
+            Добавить
           </ButtonIcon>
         </Button>
         <Button size="m" stretched mode="bezeled" onClick={onSets}>
           <ButtonIcon>
             <IconBox size={18} />
-            Наборы слов
+            Наборы
           </ButtonIcon>
         </Button>
       </div>}
       <div className="chips word-filters" aria-label="Фильтр слов" role="group">
         {FILTERS.map((f) => (
-          <Chip
+          <button
             key={f.id}
-            Component="button"
             type="button"
             className="word-filter"
             aria-pressed={filter === f.id}
-            mode={filter === f.id ? "mono" : "outline"}
             onClick={() => {
               haptic.select();
               setFilter(f.id);
             }}
           >
             {f.label}
-          </Chip>
+          </button>
         ))}
       </div>
-      <Input aria-label="Поиск слов" placeholder="Найти слово или перевод" value={query} onChange={(e) => setQuery(e.target.value)} />
       <Section header={title}
         footer={learning ? (data.active.length > data.limit ? "Забытые слова могут остаться в подборке сверх предела."
           : "Слова с интервалом от недели переходят в «Повторы».") : undefined}>
@@ -154,25 +154,25 @@ export function Words({ initialFilter, onExit, onSets, onSettings }: {
             <Button mode="plain" size="m" onClick={onSettings}>Настроить лимит</Button>
           </div>
         )}
-        {shown.length === 0 && <Cell multiline>{learning && !query.trim() ? "В «Учу» пока нет слов" : "Ничего не нашлось"}</Cell>}
+        {shown.length === 0 && <Cell multiline>
+          {query.trim() ? "Ничего не нашлось. Проверь написание или выбери другой фильтр."
+            : learning ? "В «Учу» пока нет слов."
+              : filter === "all" ? "Добавь первое слово или выбери готовый набор." : "В этом разделе пока нет слов."}
+        </Cell>}
         {shown.map((w) => (
-          <Cell
-            key={w.id}
-            Component="button"
-            type="button"
-            className="word-list-control"
-            subtitle={w.room ? `${w.translation} · ${w.room}` : w.translation}
-            description={w.nextReview === null ? "Можно повторить"
-              : w.nextReview ? `Повтор ${w.nextReview}`
-                : w.status === "paused" ? "Ждёт места в «Учу»" : undefined}
-            after={(!learning || w.status !== "learning") && <span className={`status status-${w.status}`}>{STATUS_LABEL[w.status]}</span>}
-            onClick={() => {
-              haptic.tap();
-              setOpen(w.id);
-            }}
-          >
-            {w.term} <UsefulDot level={w.usefulness} />
-          </Cell>
+          <button key={w.id} type="button" className="word-list-control" onClick={() => {
+            haptic.tap();
+            setOpen(w.id);
+            window.scrollTo(0, 0);
+          }}>
+            <span>
+              <b>{w.term} <UsefulDot level={w.usefulness} /></b>
+              <small>{w.translation}{w.room && ` · ${w.room}`}</small>
+              {w.nextReview !== undefined && <small>{w.nextReview === null ? "Можно повторить" : `Повтор ${w.nextReview}`}</small>}
+              {w.status === "paused" && w.nextReview === undefined && <small>Ждёт места в «Учу»</small>}
+            </span>
+            {(!learning || w.status !== "learning") && <span className={`status status-${w.status}`}>{STATUS_LABEL[w.status]}</span>}
+          </button>
         ))}
       </Section>
     </List>

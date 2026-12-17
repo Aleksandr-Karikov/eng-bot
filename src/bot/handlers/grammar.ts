@@ -91,7 +91,7 @@ export function registerGrammar(bot: Bot<BotContext>, deps: Deps): void {
     const picked = exercise.options?.[cb.index];
     if (picked === undefined) return void (await ctx.answerCallbackQuery({ text: "Такого варианта нет" }));
     const result = await answerExercise(deps.db, {
-      userId: ctx.user.id, exerciseId: cb.exerciseId, answer: picked, now: deps.now(), globalBossEnabled: deps.bossEnabled,
+      userId: ctx.user.id, exerciseId: cb.exerciseId, answer: picked, now: deps.now(),
     });
     if (!result) return void (await ctx.answerCallbackQuery({ text: "Упражнение не найдено" }));
     await ctx.answerCallbackQuery({ text: result.correct ? "Верно!" : "Мимо" });
@@ -131,7 +131,7 @@ export function registerGrammar(bot: Bot<BotContext>, deps: Deps): void {
     if (!view || !exercise) return void (await ctx.reply("Упражнение не найдено — возможно, контент обновили."));
 
     const result = await answerExercise(deps.db, {
-      userId: ctx.user.id, exerciseId: pending.exerciseId, answer: text, now: deps.now(), globalBossEnabled: deps.bossEnabled,
+      userId: ctx.user.id, exerciseId: pending.exerciseId, answer: text, now: deps.now(),
     });
     if (!result) return void (await ctx.reply("Упражнение не найдено — возможно, контент обновили."));
     // Задание ответило — кнопка «Почему так» под ним больше не нужна.
@@ -280,7 +280,6 @@ function answerText(view: TopicView, exercise: ExerciseView, result: AnswerResul
     result.correct ? `<b>${esc(result.answer)}</b>` : `Ты: ${esc(picked)}\nПравильно: <b>${esc(result.answer)}</b>`,
   ];
   if (result.why) lines.push("", esc(result.why));
-  if (result.energy > 0) lines.push("", `+${result.energy} ⚡ энергии`);
   const left = result.total - result.done;
   lines.push(
     "",

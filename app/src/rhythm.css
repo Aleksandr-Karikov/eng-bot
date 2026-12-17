@@ -1,4 +1,4 @@
-/* Основные четыре раздела. Тема Telegram приоритетнее системной. */
+/* Общая тема Mini App. Тема Telegram приоритетнее системной. */
 .rhythm {
   color-scheme: light;
   --paper: #f9faf5;
@@ -206,4 +206,136 @@
 .rhythm .learn-result-actions .result-records { text-align: left; }
 @media (max-width: 359px) {
   .rhythm .translate-screen .story-view.compact { height: 94px; }
+}
+
+/* Дополнительные разделы. Здесь нет нижних вкладок. */
+.rhythm:not([data-tab]) { --tabs-height: 0px; }
+.rhythm:not([data-tab]) > :not(.floating-menu, [hidden]) {
+  width: 100%; max-width: 580px; margin-inline: auto; box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.rhythm:not([data-tab]) .actions.fixed { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+.rhythm:not([data-tab]) .card { border-radius: 24px; box-shadow: none; }
+.rhythm :is(.settings-list,.word-list,.word-profile,.word-form) {
+  padding-block: max(12px,env(safe-area-inset-top)) calc(20px + env(safe-area-inset-bottom));
+  background: var(--paper);
+}
+.rhythm :is(.page-title,.section-head h1,.explain-screen h1) {
+  font: 680 clamp(26px,8vw,34px)/1.13 var(--tgui--font-family,system-ui,sans-serif);
+  margin: 0; min-height: 44px; align-content: center; letter-spacing: -.038em; text-wrap: balance;
+}
+.rhythm :is(h1.page-title,.explain-screen>.top) { margin-inline-end: var(--menu-clearance); }
+.rhythm :is(.word-list,.word-form,.settings-list)>.page-title { margin-left: 16px; margin-bottom: 12px; }
+.rhythm:not([data-tab]) :is(.form-buttons,.actions,.assessment-navigation)>button,
+.rhythm .word-guess>button { border-radius: 26px; }
+.rhythm :is(.task-list,.topic-list,.level-picker,.collection) button,
+.rhythm .word-filter {
+  appearance: none; border: 0; color: inherit; background: transparent; padding: 0;
+  cursor: pointer; font: inherit; letter-spacing: inherit; touch-action: manipulation;
+}
+.rhythm :is(.task-list,.topic-list,.collection) button {
+  width: 100%; display: flex; align-items: center; gap: 14px; padding-block: 17px;
+  min-height: 64px; text-align: left; font-weight: 580; border-bottom: 1px solid var(--line);
+}
+.rhythm :is(.task-list,.topic-list,.collection) button:active { background: var(--soft); }
+:is(.task-list,.topic-list,.collection) button>span { flex: 1; min-width: 0; line-height: 1.3; }
+:is(.task-list,.topic-list,.collection) svg { flex: none; color: var(--lime); }
+.rhythm :is(.task-list,.topic-list,.collection,.learning-awards,.preference) small {
+  color: var(--muted); font-size: 13px; font-weight: 470; line-height: 1.4; font-variant-numeric: tabular-nums;
+}
+.rhythm :is(.topic-list,.collection,.learning-awards) span>small, .learning-awards div small { display: block; margin-top: 4px; }
+.rhythm progress { width: 100%; height: 5px; appearance: none; display: block; border: none; border-radius: 5px; overflow: hidden; background: var(--track); }
+.rhythm progress::-webkit-progress-bar { background: var(--track); }
+.rhythm progress::-webkit-progress-value { background: var(--lime); border-radius: 5px; }
+.rhythm progress::-moz-progress-bar { background: var(--lime); }
+:is(.task-list,.collection) progress { margin-top: 10px; }
+.daily-plan .day-ring { width: min(60vw,27dvh,230px); min-width: 152px; }
+.daily-plan .day-ring b { font-size: clamp(42px,12vw,56px); }
+.daily-plan .hint { margin: 0; text-align: center; font-size: 14px; text-wrap: balance; }
+.rhythm .task-list .complete { color: var(--lime); }
+.rhythm .task-list .complete small { color: inherit; }
+.collection h2 { margin: 18px 0 0; font-size: 22px; letter-spacing: -.04em; }
+.collection b { font-weight: 580; }
+.course-total { display: flex; justify-content: space-between; margin-top: 18px; color: var(--muted); }
+.course-total b { color: var(--lime); font-variant-numeric: tabular-nums; }
+.level-picker { display: flex; gap: 4px; margin-top: 14px; }
+.rhythm :is(.level-picker button,.word-filter) { background: var(--soft); min-height: 40px; border-radius: 22px; font-size: 14px; font-weight: 560; }
+.rhythm .level-picker button { flex: 1; min-height: 44px; }
+.rhythm :is(.level-picker button,.word-filter)[aria-pressed=true] { color: var(--on-lime); background: var(--lime); }
+.rhythm .section-head h1 { font-size: 25px; }
+.rhythm .word-filter { padding: 0 13px; }
+.rhythm .word-filters { gap: 6px; padding-block: 12px; }
+.rhythm .word-search {
+  display: block; width: calc(100% - 32px); margin-inline: 16px;
+  height: 48px; padding: 0 18px; background: var(--soft); border-radius: 24px;
+  border: none; font: inherit; color: var(--ink);
+}
+.word-search::placeholder { color: var(--muted); }
+.word-search:focus { outline: 2px solid var(--lime); }
+.rhythm .word-list-control { overflow-wrap: anywhere; }
+.rhythm .status { padding: 4px 8px; border-radius: 12px; background: var(--soft); font-size: 12px; }
+.rhythm :is(.status-learning,.status-known) { color: var(--lime); background: var(--wash); }
+.rhythm .word-profile .word-head { margin: 50px 16px 16px; padding: 24px 12px; border-radius: 24px; background: var(--surface); }
+.rhythm .word-head .answer { color: var(--lime); order: -1; }
+.rhythm .word-head>:first-child { order: -2; font-size: 32px; line-height: 1.2; letter-spacing: -.04em; }
+.rhythm .word-head .hint { font-size: 14px; }
+.rhythm .preference,.learning-awards { margin: 8px 16px; border-radius: 18px; background: var(--surface); }
+.set-library .preference { margin: 12px 0 0; }
+.preference summary,.learning-awards summary { scroll-margin-block: 80px; min-height: 52px; padding: 0 16px; cursor: pointer; align-content: center; font-weight: 580; }
+.preference summary { display: flex; gap: 10px; align-items: center; }
+.preference summary::-webkit-details-marker { display: none; }
+.preference summary:after { content: ""; width: 7px; height: 7px; flex: none; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.preference[open] summary:after { transform: rotate(225deg); }
+.rhythm .preference summary small { margin-left: auto; max-width: 50%; text-align: end; color: var(--lime); }
+.learning-awards div { padding: 12px 16px; border-top: 1px solid var(--line); }
+.limit-field { display: flex; align-items: center; flex-wrap: wrap; }
+.limit-field>:first-child { width: 100px; }
+.limit-field .form-buttons { flex: 1; padding: 0 12px 0 0; font-size: 14px; }
+.rhythm .explain-screen>.top { flex-wrap: wrap; }
+.guess-term { display: grid; margin-block: auto; padding: 28px 4px; text-align: center; gap: 10px; }
+.guess-term>:first-child { font-size: clamp(32px,10vw,50px); line-height: 1.1; letter-spacing: -.05em; }
+.guess-term .hint { font-size: 18px; color: var(--lime); }
+.explain-screen .word-guess-clue { background: var(--wash); border-bottom-right-radius: 4px; }
+.explain-screen .word-guess-reply { background: var(--surface); border: none; border-bottom-left-radius: 4px; }
+.explain-screen .actions textarea { font-size: 17px; }
+.test-intro { margin-block: auto; }
+.test-intro h2 { font-size: 28px; letter-spacing: -.04em; line-height: 1.1; text-wrap: balance; margin: 28px 0 10px; }
+.test-intro p { margin: 0; line-height: 1.45; color: var(--muted); }
+.test-intro ul { padding: 0; margin: 22px 0 0; }
+.test-intro li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.test-intro svg { color: var(--lime); flex: none; }
+.test-scale { display: flex; align-items: end; gap: 8px; font-size: 13px; text-align: center; color: var(--muted); }
+.test-scale span { flex: 1; }
+.test-scale i { display: block; margin-bottom: 6px; background: var(--mint); border-radius: 14px; }
+.test-scale span:nth-child(2) i { background: color-mix(in srgb,var(--mint),var(--lime) 25%); }
+.test-scale span:nth-child(3) i { background: color-mix(in srgb,var(--mint),var(--lime) 50%); }
+.test-scale span:nth-child(4) i { background: color-mix(in srgb,var(--mint),var(--lime) 75%); }
+.test-scale span:last-child i { background: var(--lime); }
+.rhythm .word-list-control {
+  display: flex; align-items: center; gap: 10px; cursor: pointer; padding: 14px 16px;
+  box-sizing: border-box; border-top: 1px solid var(--line); font-size: 16px;
+}
+.word-list-control>span:first-child { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.word-list-control small { font-size: 14px; color: var(--muted); line-height: 1.3; }
+.word-list-control b { font-size: 18px; font-weight: 580; }
+.word-list-control:active { background: var(--soft); }
+.rhythm .word-list .add-word { flex-wrap: nowrap; padding-block: 0; }
+.rhythm .word-list .add-word button { min-width: 0; padding-inline: 5px; }
+.rhythm .word-list .word-filters { padding-block: 0; }
+.rhythm .word-list .word-filter { min-height: 38px; padding-inline: 11px; }
+.rhythm .settings-list h2 { font-size: 18px; font-weight: 600; margin: 24px 18px 12px; letter-spacing: -.03em; }
+.rhythm .preference { overflow: hidden; }
+.rhythm .preference summary { min-height: 58px; }
+.rhythm .set-destination { margin: 6px 0; }
+.rhythm .grammar-rule { padding: 16px 18px 6px; border-radius: 20px; background: var(--surface); }
+.grammar-rule p { margin: 0 0 10px; line-height: 1.5; }
+.grammar-rule summary { color: var(--lime); min-height: 44px; align-content: center; cursor: pointer; }
+.grammar-rule details { border-top: 1px solid var(--line); }
+.rhythm .grammar-topic section { border-radius: 20px; overflow: hidden; }
+.rhythm .grammar-topic button { border-radius: 22px; }
+.explain-screen form>div:has(textarea) { border-radius: 18px; }
+@media (max-width: 359px) {
+  .rhythm .word-list .word-filter { padding-inline: 9px; font-size: 13px; }
+  .rhythm .task-list button { gap: 9px; padding-block: 13px; }
+  .rhythm .explain-screen h1 { font-size: 23px; }
 }

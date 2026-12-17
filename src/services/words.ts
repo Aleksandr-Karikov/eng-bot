@@ -4,7 +4,7 @@ import { newCard } from "../srs/srs";
 import { cards, clozeSentences, reviewLogs, words, type User, type Word, wordUses } from "../db/schema";
 import { parseExampleTranslation, type WordEnricher } from "../llm/enricher";
 import { getRoom, listMembers } from "./rooms";
-import { removeReviewHistory } from "./combat-ledger";
+import { removeReviewHistory } from "./review-lock";
 
 export interface WordDraft {
   term: string;

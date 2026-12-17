@@ -41,7 +41,7 @@ async function setup(newPerDay = 1) {
   };
   const post = (path: string, body: object = {}) => app.request(path, { method: "POST", headers, body: JSON.stringify(body) });
   const answer = async (cardId: number, value: string) =>
-    (await post("/api/answer", { cardId, reps: 0, answer: value })).json() as Promise<{ result: string; damage: number }>;
+    (await post("/api/answer", { cardId, reps: 0, answer: value })).json() as Promise<{ result: string }>;
   const cardOf = async (userId: number, wordId: number) =>
     (await h.db.select().from(cards).where(and(eq(cards.userId, userId), eq(cards.wordId, wordId))))[0];
   return { h, me, friend, bank, river, bridge, queue, post, answer, cardOf };
@@ -77,12 +77,12 @@ describe("первый показ новых слов друзей в Mini App",
   it("сохраняет решения, отменяет их и тратит дневную порцию только на «Учу»", async () => {
     const { h, me, friend, river, bridge, queue, post, answer, cardOf } = await setup();
     const [first] = await queue();
-    expect(await answer(first.cardId, "know")).toMatchObject({ result: "ok", damage: 0 });
+    expect(await answer(first.cardId, "know")).toMatchObject({ result: "ok" });
     expect(await newPortion(h.db, me.id, at(5000))).toMatchObject({ left: 1 });
 
     const [second] = await queue();
     expect(second.word.id).toBe(river);
-    expect(await answer(second.cardId, "drop")).toMatchObject({ result: "ok", damage: 0 });
+    expect(await answer(second.cardId, "drop")).toMatchObject({ result: "ok" });
     expect(await cardOf(me.id, river)).toBeUndefined();
     expect(await cardOf(friend.id, river)).toBeDefined();
     expect(await newPortion(h.db, me.id, at(5000))).toMatchObject({ left: 1 });

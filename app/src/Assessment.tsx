@@ -1,8 +1,9 @@
-import { Button, Cell, Placeholder, Progress, Section, Spinner, Text, Textarea, Title } from "@telegram-apps/telegram-ui";
+import { Button, Cell, Placeholder, Progress, Section, Spinner, Text, Textarea } from "@telegram-apps/telegram-ui";
 import { useEffect, useLayoutEffect, useState } from "react";
 import type { AssessmentResult } from "../../src/app/assessment";
 import { getAssessment, mediaUrl, submitAssessment } from "./api";
 import { useBackButton } from "./telegram";
+import { IconGrammar, IconHeadphones, IconPencil } from "./icons";
 
 const CRITERIA = {
   task: "Выполнение задания",
@@ -72,12 +73,23 @@ export function Assessment({ visible, onExit }: { visible: boolean; onExit: () =
 
   return (
     <div className="screen preview word-guess">
-      <Title Component="h1" level="2" weight="2">Диагностика английского</Title>
+      <h1 className="page-title">Диагностика</h1>
       {step < 0 ? (
         <>
-          <Text>Проверь грамматику, словарь, чтение, аудирование и письмо. В конце ты получишь баллы по навыкам, ориентир по сложности и разбор письменных ответов от ИИ.</Text>
-          <Text className="hint">{questions.length} вопросов с вариантами и {tasks.length} письменных задания. Для аудирования нужен звук.</Text>
-          <Button size="l" onClick={begin}>Начать тест</Button>
+          <div className="test-intro">
+            <div className="test-scale" aria-hidden="true">
+              {["A1", "A2", "B1", "B2", "C1"].map((item, index) =>
+                <span key={item}><i style={{ height: 24 + index * 24 }} />{item}</span>)}
+            </div>
+            <h2>Какой у тебя уровень английского?</h2>
+            <p>Покажем результат по каждому навыку и подскажем, что подтянуть.</p>
+            <ul>
+              <li><IconGrammar />{questions.length} вопросов с вариантами ответа</li>
+              <li><IconHeadphones />Для аудирования нужен звук</li>
+              <li><IconPencil />{tasks.length} письменных задания с разбором ИИ</li>
+            </ul>
+          </div>
+          <button className="rhythm-button" onClick={begin}>Начать тест</button>
         </>
       ) : result ? (
         <>

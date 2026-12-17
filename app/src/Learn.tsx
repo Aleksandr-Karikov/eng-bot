@@ -9,7 +9,6 @@ import { CorrectionForm } from "./CorrectionForm";
 import { cardAudioPath, preloadAudio } from "./sound";
 import { setStudyLanguage, studyLanguage } from "./language";
 
-import { motion, useReducedMotion } from "motion/react";
 import { Button, Chip, Placeholder, Progress, Spinner, Text } from "@telegram-apps/telegram-ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { addWord, ApiError, getMe, getQueue, queueRevision, pictureUrl, prepareWord, finishRecall, sendAnswer, sendDrillAnswer, undoAnswer, wordAction, type CardAnswer, type Card, type DrillItem, type Me, type QueueItem, type QueueMode } from "./api";
@@ -18,7 +17,7 @@ import { TypeCard } from "./TypeCard";
 import { DialogueCard } from "./DialogueCard";
 import { LessonButton } from "./LessonButton";
 import { SwipeCard } from "./SwipeCard";
-import { IconChevronDown, IconChevronUp, IconPencil, IconUndo, IconBolt } from "./icons";
+import { IconChevronDown, IconChevronUp, IconPencil, IconUndo } from "./icons";
 import { haptic, notify, useBackButton } from "./telegram";
 
 const MODES: Array<{ id: QueueMode; label: string }> = [
@@ -49,12 +48,12 @@ function savedMode(): QueueMode {
 
 /** Сколько последних свайпов можно отменить подряд. */
 const UNDO_DEPTH = 5;
-type AnswerResult = Pick<Awaited<ReturnType<typeof sendAnswer>>, "result" | "energy" | "recallKey">;
+type AnswerResult = Pick<Awaited<ReturnType<typeof sendAnswer>>, "result" | "recallKey">;
 
 /** Карточки: очередь /learn со свайпами. */
-export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, onSettings, onBoss, onLearning, onDaily }: {
+export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, onSettings, onLearning, onDaily }: {
   pending: Set<Promise<unknown>>; onToday: () => void;
-  dailyVisit: number; visible: boolean; corner: ReactNode; onSets: (setId?: number) => void; onSettings: () => void; onBoss: () => void; onLearning: () => void; onDaily: () => void;
+  dailyVisit: number; visible: boolean; corner: ReactNode; onSets: (setId?: number) => void; onSettings: () => void; onLearning: () => void; onDaily: () => void;
 }) {
   const [correcting, setCorrecting] = useState<Card["word"]>();
   useBackButton(onToday, !correcting);
@@ -66,17 +65,7 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
   const [recall, setRecall] = useState<RecallSummary>();
   const [done, setDone] = useState(0);
   const [answers, setAnswers] = useState<RoundAnswer[]>([]);
-  const [sessionEnergy, setSessionEnergy] = useState(0);
   const [dialogueVersion, setDialogueVersion] = useState(0);
-  const [burst, setBurst] = useState<{ id: number; energy: number }>();
-  const damageSequence = useRef(0);
-  const reducedMotion = useReducedMotion();
-  const showEnergy = useCallback((energy: number) => {
-    if (energy === 0) return;
-    setSessionEnergy((total) => total + energy);
-    const id = ++damageSequence.current;
-    setBurst({ id, energy });
-  }, []);
   /** Шапка с режимами свёрнута — на карточку уходит больше места. */
   const [headerFolded, setHeaderFolded] = useState(savedFolded);
   const [loading, setLoading] = useState(true);
@@ -136,8 +125,6 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
     setQueue([]);
     setDone(0);
     setAnswers([]);
-    setSessionEnergy(0);
-    setBurst(undefined);
     setHistory([]);
     setCorrecting(undefined);
   }, []);
@@ -232,7 +219,6 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
     const session = sessionVersion.current;
     const sent = sendAnswer(card, value).then((r) => {
       if (session === sessionVersion.current && (r.result === "ok" || r.result === "practice")) {
-        showEnergy(r.energy ?? 0);
         if (value !== "drop" && value !== "know" && !(card.isNew && value === "easy")) setAnswers(all => [...all, { card, correct: value !== "again" }]);
       }
       if (r.result !== "ok") setHistory((h) => h.filter((entry) => entry.sent !== sent));
@@ -249,7 +235,7 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
     // Вне зачёта отменять нечего — ответ и так не записан.
     if (!card.practice) setHistory((h) => [...h, { card, sent, dropped: value === "drop", step: startRecall(card, value) }].slice(-UNDO_DEPTH));
     return sent;
-  }, [showEnergy, pending]);
+  }, [pending]);
 
   /** Свайп — сразу следующая карточка. */
   const answer = useCallback(
@@ -302,7 +288,6 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
       await undoAnswer(last.card);
       if (session !== sessionVersion.current) return;
       setAnswers(all => all.filter(entry => entry.card !== last.card));
-      showEnergy(-(recorded.energy ?? 0));
       if (last.card.stage === "sentence") setDialogueVersion((v) => v + 1);
       setQueue((q) => [last.card, ...q.filter((c) => c.kind !== "card" || c.cardId !== last.card.cardId)]);
       setDone((n) => Math.max(0, n - 1));
@@ -310,7 +295,7 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
       haptic.done(false);
       notify(err instanceof Error ? err.message : String(err));
     }
-  }, [history, load, showEnergy, done]);
+  }, [history, load, done]);
 
   const card = queue[0];
   const upcoming = nextRecall(history, done, card?.kind === "card" ? card : undefined, !card && !loading && !error);
@@ -321,11 +306,10 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
     setHistory((h) => h.map((entry) => entry === practice ? { ...entry, step } : entry));
   };
   const session = sessionVersion.current;
-  const typedRated = (card: Card, energy: number, correct: boolean) => {
+  const typedRated = (card: Card, correct: boolean) => {
     if (session !== sessionVersion.current) return;
-    showEnergy(energy);
     setAnswers(all => [...all, { card, correct }]);
-    if (!card.practice) setHistory((h) => [...h, { card, sent: Promise.resolve({ result: "ok" as const, energy }) }].slice(-UNDO_DEPTH));
+    if (!card.practice) setHistory((h) => [...h, { card, sent: Promise.resolve({ result: "ok" as const }) }].slice(-UNDO_DEPTH));
   };
   const total = done + queue.length;
   // Кнопки в углу видны всегда — и на загрузке, и на «Готово», чтобы до слов и настроек можно было дойти.
@@ -376,24 +360,6 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
     </header>
   );
 
-  const damageEffect = me?.boss ? (
-    <div className="damage-bursts" role="status" aria-live="polite" aria-atomic="false">
-      {burst && (
-        <motion.div
-          key={burst.id}
-          className={`damage-burst${burst.energy < 0 ? " damage-burst-undo" : ""}`}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: [0, 1, 1, 0], y: reducedMotion ? 0 : [6, 0, 0, -8] }}
-          transition={{ duration: 1.15, times: [0, 0.12, 0.75, 1] }}
-          onAnimationComplete={() => setBurst(current => current?.id === burst.id ? undefined : current)}
-        >
-          {burst.energy > 0 ? <IconBolt size={16} /> : <IconUndo size={16} />}
-          {burst.energy > 0 ? "+" : ""}{burst.energy.toLocaleString("ru-RU")}
-        </motion.div>
-      )}
-    </div>
-  ) : null;
-
   const count = (id: QueueMode) =>
     !me ? undefined : id === "all" ? me.due.review + me.due.fresh : id === "reviews" ? me.due.review : id === "fresh" ? me.due.fresh : undefined;
   // На пустом экране режимы нужны, чтобы из «Новые» можно было перейти к повторам.
@@ -428,7 +394,6 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
     <div className="screen">
       {header}
       {modes}
-      {damageEffect}
       <Progress value={total ? (done / total) * 100 : 0} />
       <QuickRecall key={`${practice.card.cardId}-${practice.step.kind}`} card={practice.card}
         view={me.view} step={practice.step} preferred={me.recallPreference} onFinish={finishPractice}
@@ -447,7 +412,6 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
       <div className="screen learn-status">
         {header}
         {modes}
-        {damageEffect}
         {error ? (
           <Placeholder header="Не получилось загрузить" description={error}
             action={<Button onClick={() => void load(lastLoad.current.completed, lastLoad.current.extra)}>Попробовать снова</Button>} />
@@ -456,9 +420,9 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
             <Spinner size="l" />
           </div>
         ) : (
-          <Done goal={goal} recall={recall} done={done} energy={sessionEnergy} me={me} mode={mode}
+          <Done goal={goal} recall={recall} done={done} me={me} mode={mode}
             answers={answers} onSets={onSets} onContinue={() => restart()} onMode={changeMode} onExtra={() => restart(true)}
-            onSettings={onSettings} onBoss={onBoss} onLearning={onLearning} onDaily={onDaily} />
+            onSettings={onSettings} onLearning={onLearning} onDaily={onDaily} />
         )}
       </div>
     );
@@ -468,7 +432,6 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
     <div className="screen">
       {header}
       {modes}
-      {damageEffect}
       {!headerFolded && mode === "hard" && <Text className="hint practice-note">Ответы не идут в зачёт</Text>}
       {card.kind === "card" && card.extra && <Text className="hint practice-note">Сверх плана · ответы засчитываются</Text>}
       <Progress value={total ? (done / total) * 100 : 0} />
@@ -485,7 +448,7 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
         <DialogueCard
           key={`${card.cardId}-${card.reps}-${dialogueVersion}`}
           card={card}
-          onRated={(energy, correct) => typedRated(card, energy, correct)}
+          onRated={(correct) => typedRated(card, correct)}
           onNext={advance}
           onFallback={() => setQueue((q) => q[0] === card ? [{ ...card, stage: "en_ru" }, ...q.slice(1)] : q)}
         />
@@ -495,7 +458,7 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
           card={card}
           voice={me?.voice}
           // Оценил сервер при проверке — в историю для отмены (запрос уже прошёл).
-          onRated={(energy, correct) => typedRated(card, energy, correct)}
+          onRated={(correct) => typedRated(card, correct)}
           onRateSelf={(a) => void rate(card, a)}
           onNext={advance}
         />
@@ -564,10 +527,9 @@ function CollocationReview({ phrase, translation }: { phrase: string; translatio
  *   Ему нельзя говорить «жди»: ждать нечего, слов нет вовсе. Вместо этого один тап до готового
  *   набора A1.
  */
-function Done({ goal, done, answers, energy, recall, me, mode, onSets, onContinue, onMode, onExtra, onSettings, onBoss, onLearning, onDaily }: {
+function Done({ goal, done, answers, recall, me, mode, onSets, onContinue, onMode, onExtra, onSettings, onLearning, onDaily }: {
   done: number;
   answers: RoundAnswer[];
-  energy: number;
   recall?: RecallSummary;
   goal?: CardGoal;
   me?: Me;
@@ -577,7 +539,6 @@ function Done({ goal, done, answers, energy, recall, me, mode, onSets, onContinu
   onMode: (mode: QueueMode) => void;
   onExtra: () => void;
   onSettings: () => void;
-  onBoss: () => void;
   onLearning: () => void;
   onDaily: () => void;
 }) {
@@ -650,7 +611,6 @@ function Done({ goal, done, answers, energy, recall, me, mode, onSets, onContinu
         : notice ? "Достигнут лимит" : emptyHeader[mode]}
       description={<>
         {results}
-        {me?.boss && energy > 0 && <span className="result-stat">За занятие +{energy.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ⚡</span>}
         {notice && <span className="result-detail">{notice}</span>}
         {notice && limits && <span className="result-detail">
           {limits.dailyLimit > 0 ? `Сегодня начато ${limits.introduced} из ${limits.dailyLimit} новых слов.` : "Дневной лимит выключен."}
@@ -671,7 +631,6 @@ function Done({ goal, done, answers, energy, recall, me, mode, onSets, onContinu
           <details className="practice-details result-more">
             <summary>Другие занятия<IconChevronDown /></summary>
             <div className="row result-links">
-              {done > 0 && me?.boss && <Button mode="plain" size="m" onClick={onBoss}>К боссу</Button>}
               {done > 0 && <Button mode="plain" size="m" onClick={onDaily}>Задания на день</Button>}
               {notice ? <Button mode="plain" size="m" onClick={onSettings}>Настройки лимитов</Button>
                 : <Button mode="plain" size="m" onClick={() => onSets()}>Наборы слов</Button>}

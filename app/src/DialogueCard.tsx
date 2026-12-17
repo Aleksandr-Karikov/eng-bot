@@ -7,7 +7,7 @@ import { useTypeKeyboard } from "./useTypeKeyboard";
 
 export function DialogueCard({ card, onRated, onNext, onFallback }: {
   card: Card;
-  onRated: (energy: number, correct: boolean) => void;
+  onRated: (correct: boolean) => void;
   onNext: () => void;
   onFallback: () => void;
 }) {
@@ -59,7 +59,7 @@ export function DialogueCard({ card, onRated, onNext, onFallback }: {
       if (!bonus) {
         setFirstAnswer(dunno ? "" : answer.trim());
         setFollowUp(response.followUp);
-        onRated(response.energy ?? 0, Boolean(response.correct));
+        onRated(Boolean(response.correct));
       }
     } catch (err) {
       if (!active.current) return;

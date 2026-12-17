@@ -8,8 +8,7 @@ import { AppWordGuess } from "./word-guess";
 import { AppTranslate } from "./translate";
 import { assessEnglish, assessmentAudioScript, assessmentItems } from "./assessment";
 import { personalStats } from "../services/stats";
-import { bossEnabled } from "../services/boss";
-import { claimDailyTask, dailyTasks } from "../services/study-activities";
+import { dailyTasks } from "../services/study-activities";
 import { proxy } from "hono/proxy";
 import type { Deps } from "../bot/context";
 import type { User } from "../db/schema";
@@ -18,12 +17,11 @@ import { recallSummary } from "../services/recall-records";
 import { undoAnswer } from "../services/review";
 import { takeLearningWord } from "../services/learning";
 import { adoptDeviceTimeZone, updateUser } from "../services/users";
-import { isTimeZone, localParts } from "../time";
+import { isTimeZone } from "../time";
 import { exampleTranslation } from "../services/words";
-import { QUEUE_MODES, appAnswer, appAudio, appBoss, appBuyUpgrade, appCombat, appFriendProgress, appGrammar, appGrammarAnswer, appGrammarAsk, appGrammarTopic, appSetDecide, appSetItems, appSetSetTarget, appSetTarget, appSets, setItemForAudio, appDrillAnswer, appMe, appProgress, appPicture, appQueue, appUser, ownWord } from "./api";
+import { QUEUE_MODES, appAnswer, appAudio, appFriendProgress, appGrammar, appGrammarAnswer, appGrammarAsk, appGrammarTopic, appSetDecide, appSetItems, appSetSetTarget, appSetTarget, appSets, setItemForAudio, appDrillAnswer, appMe, appProgress, appPicture, appQueue, appUser, ownWord } from "./api";
 import { appCheck, appSaveMistakes } from "./exercises";
 import { AppDialogues } from "./dialogue";
-import { AppBossAttack } from "./boss-attack";
 import { sendLesson } from "../bot/handlers/lesson";
 import { appCorrectWord, appApplyCorrection, correctionEffects, type CorrectionDraft, appAddWord, appChangeSetting, appEditWord, appNewMnemonic, appPrepareWord, appSettings, appWordAction, appWordDetails, appWords, memberWord, type WordAction } from "./manage";
 
@@ -50,7 +48,6 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
   const dialogues = new AppDialogues(deps);
   const wordGuess = new AppWordGuess(deps);
   const translate = new AppTranslate(deps);
-  const bossAttack = new AppBossAttack(deps);
   const assessmentAudio = new Map<string, Promise<Buffer>>();
   const app = new Hono<{ Variables: { user: User } }>();
 
@@ -71,7 +68,7 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
     const now = deps.now();
     const [me, daily, stats] = await Promise.all([
       appMe(deps, user),
-      dailyTasks(deps.db, user, now, bossEnabled(user, deps.bossEnabled)),
+      dailyTasks(deps.db, user, now),
       personalStats(deps.db, user, now),
     ]);
     return c.json({ me, daily, streak: stats.streak });
@@ -127,7 +124,7 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
     const now = deps.now();
     const [recall, daily] = await Promise.all([
       recallSummary(deps.db, user, now),
-      dailyTasks(deps.db, user, now, bossEnabled(user, deps.bossEnabled)),
+      dailyTasks(deps.db, user, now),
     ]);
     return c.json({ ok: true, cards, recall, goal: daily.tasks.find(task => task.id === "cards") });
   });
@@ -179,16 +176,7 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
   });
   app.get("/api/daily-tasks", async (c) => {
     const user = c.get("user");
-    return c.json(await dailyTasks(deps.db, user, deps.now(), bossEnabled(user, deps.bossEnabled)));
-  });
-  app.post("/api/daily-tasks/claim", async (c) => {
-    const user = c.get("user");
-    if (!bossEnabled(user, deps.bossEnabled)) return c.json({ error: "Включи режим босса, чтобы забрать энергию." }, 409);
-    const { id, day } = await readBody(c);
-    const now = deps.now();
-    if (day !== localParts(user.timezone, now).date) return c.json({ error: "День сменился. Обнови задания." }, 409);
-    const state = await claimDailyTask(deps.db, user, now, id);
-    return state ? c.json(state) : c.json({ error: "Сначала выполни задание." }, 409);
+    return c.json(await dailyTasks(deps.db, user, deps.now()));
   });
   app.post("/api/mistakes", async (c) => {
     const r = await appSaveMistakes(deps, c.get("user"), await readBody(c));
@@ -233,25 +221,6 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
   app.post("/api/grammar/ask", async (c) => {
     const r = await appGrammarAsk(deps, c.get("user"), await readBody(c));
     return c.json(r.body, r.status);
-  });
-  // 🐉 Вкладка босса: цель комнаты, показанная боем (services/boss.ts).
-  app.get("/api/boss", async (c) => c.json({ ok: true, ...(await appBoss(deps, c.get("user"))) }));
-  app.post("/api/boss/combat", async (c) => {
-    const r = await appCombat(deps, c.get("user"), await readBody(c));
-    return c.json(r.body, r.status);
-  });
-  app.post("/api/boss/attack", async (c) => {
-    const r = await bossAttack.open(c.get("user"), await readBody(c));
-    return c.json(r.body, r.status);
-  });
-  app.post("/api/boss/attack/move", async (c) => {
-    const r = await bossAttack.act(c.get("user"), await readBody(c));
-    return c.json(r.body, r.status);
-  });
-  // 🪙 Купить уровень усиления за монеты недели.
-  app.post("/api/boss/upgrade", async (c) => {
-    const r = await appBuyUpgrade(deps, c.get("user"), await readBody(c));
-    return c.json({ ...r.body, ...(r.status === 200 && r.user ? await appBoss(deps, r.user) : {}) }, r.status as 200 | 400);
   });
   // 🧠 Ответ на вопрос по ошибкам из очереди.
   app.post("/api/drill", async (c) => {

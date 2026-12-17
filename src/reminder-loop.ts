@@ -1,12 +1,11 @@
 import { HTML } from "./bot/context";
 import { dailyTasksKeyboard, learnKeyboard } from "./bot/keyboards";
-import { digestText, dueNoticeText, goalReachedText, reminderText, trophiesText, weeklyReportText } from "./bot/texts";
+import { digestText, dueNoticeText, reminderText, trophiesText, weeklyReportText } from "./bot/texts";
 import { collectWeeklyReports, markWeeklyReportSent } from "./services/weekly-report";
-import { collectGoalsReached, lastWeekProgress, markGoalReached } from "./services/goals";
+import { lastWeekProgress } from "./services/goals";
 import { collectTrophies } from "./services/trophies";
 import { collectDigests, markDigestSent } from "./services/digest";
 import { listMembers } from "./services/rooms";
-import { bossEnabled, bossFeed } from "./services/boss";
 import type { Db } from "./db/client";
 import type { Notifier } from "./notifier";
 import { collectDailyTasksNotices, collectDueNotices, collectReminders, markDailyTasksNotified, markDueNotice, markReminded } from "./services/reminders";
@@ -64,8 +63,6 @@ export async function sendDailyTasksNotices(deps: ReminderDeps): Promise<number>
 }
 
 export interface DigestDeps extends ReminderDeps {
-  /** Учитываем общий рубильник в личных поздравлениях с победой. */
-  bossEnabled?: boolean;
   /** Папка кэша озвучки и голосовых записей — для уборки (E29). Не заданы — файлы не трогаем. */
   audioDir?: string;
   voiceSamplesDir?: string;
@@ -98,28 +95,6 @@ export async function sendDigests(deps: DigestDeps): Promise<void> {
       if (delivered) await markDigestSent(deps.db, room.id, date);
     } catch (err) {
       console.error("Digest failed, will retry next tick", room.id, err);
-    }
-  }
-}
-
-/** Личное поздравление для участников комнат без группы, которые включили босса. */
-export async function sendGoalsReached(deps: DigestDeps): Promise<void> {
-  for (const { room, progress, date } of await collectGoalsReached(deps.db, deps.now())) {
-    const now = deps.now();
-    // Добивающий удар — из той же ленты, что видит Mini App: иначе чат говорит «выполнила цель»,
-    // а приложение показывает имя того, кто её закрыл (E12). Ошибку расчёта не превращаем в потерю
-    // поздравления: без удара текст всё равно верный.
-    const blow = await bossFeed(deps.db, room, now, 1, progress.target)
-      .then((feed) => feed.finalBlow)
-      .catch(() => undefined);
-    const text = goalReachedText(room.name, progress, blow);
-    try {
-      let delivered = false;
-      const recipients = (await listMembers(deps.db, room.id)).filter((member) => bossEnabled(member, deps.bossEnabled));
-      for (const member of recipients) delivered = (await deps.notifier.dm(member, text, HTML)) || delivered;
-      if (delivered) await markGoalReached(deps.db, room.id, date);
-    } catch (err) {
-      console.error("Goal message failed, will retry next tick", room.id, err);
     }
   }
 }
@@ -169,7 +144,6 @@ export function startReminderLoop(deps: DigestDeps, intervalMs = 60_000): () => 
       await sendDailyTasksNotices(deps);
       await sendDueNotices(deps);
       await sendDigests(deps);
-      await sendGoalsReached(deps);
       await sendWeeklyReports(deps);
       await sendTrophies(deps);
       // Уборка накопившегося (E29): служебные таблицы и осиротевшие файлы. Не чаще раза в сутки

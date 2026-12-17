@@ -20,9 +20,6 @@ import { isHard, leechMoment } from "../../services/hard-words";
 import { answerCard, countDueSplit, extraQueue, getDueItemByCard, markKnown, nextDue, nextReviewAt, undoAnswer } from "../../services/review";
 import { recallChallenges, recallSummary } from "../../services/recall-records";
 import { personalStats } from "../../services/stats";
-import { bossEnabled, bossOf } from "../../services/boss";
-import { damageBalanceDeci } from "../../services/combat-ledger";
-import { getRoom } from "../../services/rooms";
 import { getWord, setImageFileId } from "../../services/words";
 import type { CardRow, Word } from "../../db/schema";
 import { sendWordVoice, wordVoice } from "./audio";
@@ -359,8 +356,6 @@ async function showNext(ctx: BotContext, deps: Deps, mode: PresentMode, retry?: 
     }
     const notice = learningLimitNotice(due, ctx.user);
     if (notice) text += `\n\n📚 ${notice}\nИзменить количество можно в /settings.`;
-    // 🐉 Под итогом занятия виден запас энергии и состояние босса.
-    text += await bossLine(ctx, deps);
     const actions = new InlineKeyboard([]);
     if (notice) actions.row(InlineKeyboard.text(extraBatchLabel(due), encodeCb({ k: "learnExtra" })));
     if (total > 0 && deps.appUrl && ctx.chat?.type === "private") {
@@ -418,21 +413,6 @@ async function showPractice(ctx: BotContext, deps: Deps, mode: PresentMode): Pro
   const view = cardView(ctx.user);
   const text = stage === "ru_en" ? reverseCardText(word, view) : cardText(word, view);
   await present(ctx, PRACTICE_HEADER + text, { ...HTML, reply_markup: practiceKeyboard(card.id, word.id, view.audio) }, mode);
-}
-
-/**
- * Строка босса под «Готово»: одна-две строки, ничего не ломает при выключенном режиме и без комнаты.
- * Именно здесь, а не только во вкладке приложения: вкладку ещё надо не забыть открыть, а «Готово» видит каждый.
- */
-async function bossLine(ctx: BotContext, deps: Deps): Promise<string> {
-  if (!bossEnabled(ctx.user, deps.bossEnabled) || ctx.user.currentRoomId == null) return "";
-  const room = await getRoom(deps.db, ctx.user.currentRoomId);
-  if (!room) return "";
-  const [boss, balance] = await Promise.all([bossOf(deps.db, room, deps.now()), damageBalanceDeci(deps.db, ctx.user.id)]);
-  const percent = Math.round(Math.min(1, boss.damage) * 100);
-  // Добитый босс сразу уступает место следующему, поэтому «повержен» — это не конец, а счёт.
-  const killed = boss.kills > 0 ? ` 💀 Добито: ${boss.kills} — на арене ${boss.round}-й` : "";
-  return `\n\nВ запасе ${(balance / 10).toLocaleString("ru-RU")} ⚡. Атаковать можно в Mini App.\n🐉 Босс недели: ${percent}% · осталось ${boss.hp} HP${killed} — /boss`;
 }
 
 async function startSession(ctx: BotContext, deps: Deps): Promise<void> {

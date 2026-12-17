@@ -4,7 +4,6 @@ import { setStudyLanguage } from "./language";
 import { settingsButton } from "@telegram-apps/sdk-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { StudyTabs, Today, tabs, type Tab } from "./Today";
-import { BossScreen } from "./Boss";
 import { Grammar } from "./Grammar";
 import { Learn } from "./Learn";
 import { ProgressScreen } from "./Progress";
@@ -15,16 +14,16 @@ import { WordGuessScreen } from "./WordGuess";
 import { TranslateScreen, type TranslationSession } from "./Translate";
 import { DailyTasksScreen } from "./DailyTasks";
 import { Assessment } from "./Assessment";
-import { IconAssessment, IconBook, IconBox, IconChat, IconClose, IconGrammar, IconMenu, IconSettings, IconShield, IconTasks } from "./icons";
+import { IconAssessment, IconBook, IconBox, IconChat, IconClose, IconGrammar, IconMenu, IconSettings, IconTasks } from "./icons";
 import { haptic, PageVisible } from "./telegram";
 
-type Page = Tab | "words" | "learning" | "settings" | "sets" | "boss" | "grammar" | "word-guess" | "daily-tasks" | "assessment";
+type Page = Tab | "words" | "learning" | "settings" | "sets" | "grammar" | "word-guess" | "daily-tasks" | "assessment";
 
 /** Страницу можно открыть сразу: …/app/?tab=words. */
 function startPage(): Page {
   const asked = new URLSearchParams(window.location.search).get("tab");
   if (asked === "reviews") return "learn";
-  const pages: Page[] = ["learn", "words", "learning", "settings", "progress", "sets", "boss", "grammar", "word-guess", "translate", "daily-tasks", "assessment"];
+  const pages: Page[] = ["learn", "words", "learning", "settings", "progress", "sets", "grammar", "word-guess", "translate", "daily-tasks", "assessment"];
   return pages.find((p) => p === asked) ?? "today";
 }
 
@@ -66,10 +65,8 @@ export function App() {
     setPage(backToTasks ? "daily-tasks" : tab ? "today" : returnTab);
     setBackToTasks(false);
   }, [backToTasks, tab, returnTab]);
-  const [bossOn, setBossOn] = useState(false);
   const onMe = useCallback((me: Me) => {
     setStudyLanguage(me.language);
-    setBossOn(Boolean(me.boss));
   }, []);
   const study = () => {
     setDailyVisit(value => value + 1);
@@ -81,7 +78,7 @@ export function App() {
   useEffect(() => {
     if (page === "today") return;
     let active = true;
-    void reportTimezone();
+    if (page !== "daily-tasks") void reportTimezone();
     void getMe().then(me => { if (active) onMe(me); }).catch(() => {});
     return () => { active = false; };
   }, [page, onMe]);
@@ -106,12 +103,11 @@ export function App() {
     { page: "word-guess", icon: <IconChat size={16} />, label: "Объясни слово" },
     { page: "assessment", icon: <IconAssessment size={16} />, label: "Диагностика английского" },
     { page: "daily-tasks", icon: <IconTasks size={16} />, label: "Задания на день" },
-    ...(bossOn ? [{ page: "boss" as const, icon: <IconShield size={16} />, label: "Босс недели" }] : []),
     { page: "settings", icon: <IconSettings size={16} />, label: "Настройки" },
   ]} />;
 
   return (
-    <div className={tab ? "app-shell rhythm" : "app-shell"} data-tab={tab}>
+    <div className="app-shell rhythm" data-tab={tab} data-page={page}>
       {page !== "learn" && <div className="floating-menu">{menu}</div>}
       {page === "today" && <Today pending={pending} onMe={onMe} onStudy={study} onSets={openSets} onOpen={openFromMenu} />}
       {(page === "words" || page === "learning") && <Words initialFilter={page === "learning" ? "learning" : "all"}
@@ -119,12 +115,11 @@ export function App() {
       {page === "settings" && <SettingsScreen limitsFirst={limitsBack !== undefined} onExit={() => setPage(limitsBack ?? returnTab)} />}
       {page === "progress" && <ProgressScreen onExit={back} />}
       {page === "sets" && <Sets onExit={back} startSetId={startSetId} />}
-      {page === "boss" && <BossScreen onExit={back} />}
       {page === "grammar" && <Grammar onExit={back} />}
       {page === "word-guess" && <WordGuessScreen onExit={back} />}
       {page === "translate" && <TranslateScreen sessionRef={translationRef} onExit={back} />}
       <Assessment visible={page === "assessment"} onExit={back} />
-      {page === "daily-tasks" && <DailyTasksScreen onExit={back} onOpen={(task) => {
+      {page === "daily-tasks" && <DailyTasksScreen pending={pending} onExit={back} onOpen={(task) => {
         if (task === "cards") setDailyVisit(value => value + 1);
         setBackToTasks(task !== "cards");
         open(task === "cards" ? "learn" : task === "explain" ? "word-guess" : task);
@@ -135,7 +130,6 @@ export function App() {
             visible={page === "learn"}
             onSets={openSets}
             onSettings={() => open("settings", "learn")}
-            onBoss={() => open("boss")}
             onLearning={() => open("learning")}
             onDaily={() => open("daily-tasks")}
             corner={page === "learn" ? menu : null}

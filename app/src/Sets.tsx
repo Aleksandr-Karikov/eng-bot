@@ -1,9 +1,9 @@
-import { Button, Cell, List, Placeholder, Progress, Section, Spinner, Text } from "@telegram-apps/telegram-ui";
+import { Button, Cell, Placeholder, Section, Spinner, Text } from "@telegram-apps/telegram-ui";
 import { useCallback, useEffect, useState } from "react";
 import { decideSetItem, getSetItems, getSets, setSetTarget, type SetItem, type SetTargetState, type WordSetInfo } from "./api";
 import { useBottomButtons } from "./bottomButtons";
 import { DeckCard, type DeckAction } from "./Deck";
-import { IconUndo } from "./icons";
+import { IconArrow, IconCheck, IconUndo } from "./icons";
 import { haptic, notify, useBackButton } from "./telegram";
 
 const UNDO_DEPTH = 5;
@@ -11,9 +11,7 @@ const UNDO_DEPTH = 5;
 /**
  * Готовые наборы: по уровням и по темам. Набор разбирается колодой — знаю / учу / не для меня.
  *
- * «Учу» кладёт слово в комнату, которую человек выбрал (`SetTargetState`): по умолчанию текущую,
- * а не всегда в личный словарь. Иначе слова, которые учат в общей комнате, не попадали в её босса —
- * урон считался цели личной комнаты, где человек один, и выглядел как «не засчитывается».
+ * «Учу» кладёт слово в комнату, которую человек выбрал (`SetTargetState`): по умолчанию текущую.
  *
  * `startSetId` открывает набор сразу, минуя список: так пустой `/learn` ведёт новичка в A1 одним
  * тапом. Список ему сейчас не нужен — он ещё не знает, чем A1 отличается от B2.
@@ -35,9 +33,16 @@ export function Sets({ onExit, startSetId }: { onExit: () => void; startSetId?: 
   useEffect(load, [load]);
 
   const choose = useCallback(async (roomId: number) => {
-    setTarget(await setSetTarget(roomId));
+    try {
+      setTarget(await setSetTarget(roomId));
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Не удалось изменить комнату.");
+    }
   }, []);
 
+  useBackButton(onExit, Boolean(error));
+  if (error) return <Placeholder header="Наборы недоступны" description={error}
+    action={<Button onClick={() => { setError(undefined); load(); }}>Попробовать снова</Button>} />;
   if (open !== undefined) {
     return (
       <SetDeck
@@ -51,19 +56,18 @@ export function Sets({ onExit, startSetId }: { onExit: () => void; startSetId?: 
       />
     );
   }
-  return <SetList sets={sets} target={target} error={error} onOpen={setOpen} onExit={onExit} onChooseRoom={choose} />;
+  return <SetList sets={sets} target={target} onOpen={setOpen} onExit={onExit} onChooseRoom={choose} />;
 }
 
-function SetList({ sets, target, error, onOpen, onExit, onChooseRoom }: {
+function SetList({ sets, target, onOpen, onExit, onChooseRoom }: {
   sets?: WordSetInfo[];
   target?: SetTargetState;
-  error?: string;
   onOpen: (id: number) => void;
   onExit: () => void;
   onChooseRoom: (roomId: number) => Promise<void>;
 }) {
   useBackButton(onExit);
-  if (error) return <Placeholder header="Не получилось загрузить" description={error} />;
+
   if (!sets) {
     return (
       <div className="center">
@@ -73,52 +77,55 @@ function SetList({ sets, target, error, onOpen, onExit, onChooseRoom }: {
   }
   if (sets.length === 0) return <Placeholder header="Наборов пока нет" description="Скоро появятся" />;
   const group = (kind: WordSetInfo["kind"]) => sets.filter((s) => s.kind === kind);
-  const row = (s: WordSetInfo) => (
-    <Cell
-      key={s.id}
-      multiline
-      subtitle={s.description}
-      description={
-        <span className="set-progress">
-          <Progress value={s.total ? (s.done / s.total) * 100 : 0} />
-          <span className="hint">
-            {s.done} / {s.total}
-          </span>
-        </span>
-      }
-      after={s.done >= s.total && s.total > 0 ? "✓" : undefined}
-      onClick={() => {
-        haptic.tap();
-        onOpen(s.id);
-      }}
-    >
-      {s.title}
-    </Cell>
-  );
+  const collection = (kind: WordSetInfo["kind"], title: string) => {
+    const items = group(kind);
+    if (!items.length) return null;
+    return (
+      <section className="collection">
+        <h2>{title}</h2>
+        {items.map(set => (
+          <button key={set.id} onClick={() => { haptic.tap(); onOpen(set.id); window.scrollTo(0, 0); }}>
+            <span>
+              <b>{set.title}</b>
+              {set.description && <small>{set.description}</small>}
+              <progress aria-label={set.title} value={set.done} max={set.total || 1} />
+            </span>
+            <small>{set.done}/{set.total}</small>
+            {set.done >= set.total && set.total > 0 ? <IconCheck size={18} /> : <IconArrow size={18} />}
+          </button>
+        ))}
+      </section>
+    );
+  };
   return (
-    <List>
-      <Text className="hint week-line">Листай слова набора: → знаю, ← учу, ↑ не для меня. Те, что учишь, придут в карточках.</Text>
-      {target && (
-        <Section header="Куда попадут слова, которые учишь" footer={target.needsChoice ? "Выбери комнату — от неё зависит, в чей босс пойдёт урон." : undefined}>
-          {target.rooms.map((r) => (
-            <Cell
-              key={r.roomId}
-              after={r.roomId === target.target.roomId ? "✓" : undefined}
-              subtitle={r.personal ? "личный словарь: видишь только ты" : undefined}
-              onClick={() => {
-                if (r.roomId === target.target.roomId) return;
-                haptic.select();
-                void onChooseRoom(r.roomId);
-              }}
-            >
-              {r.roomName}
-            </Cell>
-          ))}
-        </Section>
-      )}
-      <Section header="По уровню">{group("level").map(row)}</Section>
-      <Section header="По темам">{group("topic").map(row)}</Section>
-    </List>
+    <main className="screen preview set-library">
+      <h1 className="page-title">Наборы слов</h1>
+      {target && <SetDestination target={target} onChoose={onChooseRoom} />}
+      {collection("level", "По уровню")}
+      {collection("topic", "По темам")}
+    </main>
+  );
+}
+
+function SetDestination({ target, onChoose }: { target: SetTargetState; onChoose: (id: number) => Promise<void> }) {
+  return (
+    <details className="preference set-destination">
+      <summary>Добавлять в <small>{target.target.roomName}</small></summary>
+      <Section>
+        {target.rooms.map(room => (
+          <Cell key={room.roomId} multiline
+            after={room.roomId === target.target.roomId ? "✓" : undefined}
+            subtitle={room.personal ? "Личный словарь" : undefined}
+            onClick={() => {
+              if (!target.needsChoice && room.roomId === target.target.roomId) return;
+              haptic.select();
+              void onChoose(room.roomId);
+            }}>
+            {room.roomName}
+          </Cell>
+        ))}
+      </Section>
+    </details>
   );
 }
 
@@ -177,7 +184,8 @@ function SetDeck({ id, target, onChooseRoom, onExit }: {
     }
   }, [history]);
 
-  if (error) return <Placeholder header="Не получилось загрузить" description={error} />;
+  if (error) return <Placeholder header="Не получилось загрузить" description={error}
+    action={<Button onClick={() => { setError(undefined); load(); }}>Попробовать снова</Button>} />;
   if (!deck) {
     return (
       <div className="center">
@@ -208,24 +216,7 @@ function SetDeck({ id, target, onChooseRoom, onExit }: {
           )}
         </div>
       </header>
-      {item && target?.needsChoice && (
-        <Section header="Куда добавлять слова, которые учишь" footer="От комнаты зависит, в чей босс пойдёт урон за эти слова. Спросим один раз.">
-          {target.rooms.map((r) => (
-            <Cell
-              key={r.roomId}
-              after={r.roomId === target.target.roomId ? "✓" : undefined}
-              subtitle={r.personal ? "личный словарь: видишь только ты" : undefined}
-              onClick={() => {
-                if (r.roomId === target.target.roomId) return;
-                haptic.select();
-                void onChooseRoom(r.roomId);
-              }}
-            >
-              {r.roomName}
-            </Cell>
-          ))}
-        </Section>
-      )}
+      {item && target?.needsChoice && <SetDestination target={target} onChoose={onChooseRoom} />}
       {item ? (
         <DeckCard
           key={item.id}

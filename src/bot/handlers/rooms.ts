@@ -43,7 +43,7 @@ async function roomMenu(deps: Deps, user: User) {
     `🏠 Текущая комната: <b>${esc(roomTitle(current))}</b>`,
     `Участники: ${members.map((m) => esc(m.firstName)).join(", ")}`,
     current.telegramChatId != null ? "🔗 Привязана к группе" : "",
-    // Пояс виден тому, кто может его менять: от него зависит, когда кончается неделя босса.
+    // Пояс виден тому, кто может его менять: от него зависит, когда заканчивается учебная неделя.
     current.createdBy === user.id ? `🕐 Пояс: ${esc(roomTimezoneLabel(current.timezone))} — /roomtz` : "",
   ].filter(Boolean).join("\n");
   return { text, kb: roomKeyboard(rooms.filter((r) => r.id !== current.id), current, current.createdBy === user.id) };
@@ -149,7 +149,7 @@ export function registerRooms(bot: Bot<BotContext>, deps: Deps): void {
   });
 
   /**
-   * 🕐 /roomtz — пояс комнаты, по которому считаются границы недели босса.
+   * 🕐 /roomtz — пояс комнаты, по которому считаются границы учебной недели.
    *
    * Меняет только автор комнаты: это решение, затрагивающее всех участников. Обычно пояс ставится сам —
    * из пояса автора и с телефона в приложении; команда нужна, когда тот угадан неверно.
@@ -164,7 +164,7 @@ export function registerRooms(bot: Bot<BotContext>, deps: Deps): void {
     if (!asked) {
       return void (await ctx.reply(
         `🕐 Пояс комнаты «${esc(room.name)}»: <b>${esc(roomTimezoneLabel(room.timezone))}</b>\n\n` +
-        "По нему считаются неделя босса и трофеи.\n" +
+        "По нему считаются цель недели и трофеи.\n" +
         "Сменить: <code>/roomtz Europe/Moscow</code> — или <code>/roomtz auto</code>, чтобы взять твой пояс.",
         HTML,
       ));

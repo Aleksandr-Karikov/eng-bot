@@ -52,7 +52,7 @@ async function setup(started: number, fresh = 3) {
   const answer = async (cardId: number, value: string, reps = 0) => {
     const res = await post("/api/answer", { cardId, reps, answer: value });
     expect(res.status).toBe(200);
-    return res.json() as Promise<{ result: string; damage: number }>;
+    return res.json() as Promise<{ result: string }>;
   };
   const getCard = async (id: number) => (await h.db.select().from(cards).where(eq(cards.id, id)))[0];
   return { h, user, rows, queue, answer, get, post, list, getCard };

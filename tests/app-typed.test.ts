@@ -179,7 +179,7 @@ describe("диалог на карточке Mini App", () => {
     expect(await (await reply(first)).json()).toEqual(result);
     expect(await ratings()).toEqual(["app_sentence:good"]);
 
-    expect(await (await reply({ id: scene.id, turn: 2, answer: "The far bank is quieter." })).json()).toMatchObject({ correct: true, damage: 0 });
+    expect(await (await reply({ id: scene.id, turn: 2, answer: "The far bank is quieter." })).json()).toMatchObject({ correct: true });
     expect(reviewSentence).toHaveBeenLastCalledWith(expect.objectContaining({
       dialogue: { line: followUp.line, previous: { line: riverside.line, answer: first.answer } },
     }));
@@ -197,7 +197,7 @@ describe("диалог на карточке Mini App", () => {
     expect((await dialogue()).status).toBe(503);
     const { id } = await (await dialogue({ practice: true })).json();
     expect((await reply({ id, turn: 1, answer: "On the river bank." })).status).toBe(503);
-    expect(await (await reply({ id, turn: 1, answer: "On the river bank." })).json()).toMatchObject({ correct: true, damage: 0 });
+    expect(await (await reply({ id, turn: 1, answer: "On the river bank." })).json()).toMatchObject({ correct: true });
     expect(await ratings()).toEqual([]);
   });
 });

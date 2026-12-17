@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { State, type Card } from "ts-fsrs";
 import type { Db } from "../db/client";
 import { cards, reviewLogs, users, words, type CardRow } from "../db/schema";
-import { withCombatLock } from "./combat-ledger";
+import { withReviewLock } from "./review-lock";
 import { KNOW_STAGE } from "./goals";
 import { LEARNED_STABILITY_DAYS } from "./stats";
 
@@ -47,7 +47,7 @@ export function reviewableCards(db: Db, activeIds: number[]) {
 }
 
 export function takeLearningWord(db: Db, userId: number, wordId: number, replaceWordId?: number) {
-  return withCombatLock(db, async () => {
+  return withReviewLock(db, async () => {
     const [target] = await db.select({ id: cards.id, state: cards.state }).from(cards)
       .where(and(eq(cards.userId, userId), eq(cards.wordId, wordId)));
     if (!target) return false;

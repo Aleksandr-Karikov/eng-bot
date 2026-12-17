@@ -4,7 +4,6 @@ import { State } from "ts-fsrs";
 import type { Deps } from "../bot/context";
 import { cards, wordGuessProgress, words, type User } from "../db/schema";
 import type { WordGrammar, WordGuess, WordGuessHistory, WordGuessReview } from "../llm/tutor";
-import { bossEnabled } from "../services/boss";
 import { storedCollocations } from "../services/collocations";
 import { revealsDialogueWord } from "../services/dialogue";
 import { checkAndCount } from "../services/limits";
@@ -16,14 +15,12 @@ const ROUND_SIZE = 3;
 const ATTEMPTS = 3;
 const ROUND_TTL = 30 * 60_000;
 const REPLAY_AFTER = 24 * 60 * 60_000;
-const GUESS_ENERGY = 2;
 
 export interface WordGuessResult {
   term: string;
   attempts: number | null;
   previousAttempts?: number | null;
   phrase: string;
-  energy?: number;
 }
 
 export interface WordGuessRound {
@@ -98,7 +95,7 @@ function maskedExample(word: GuessWord): string | undefined {
 export class AppWordGuess {
   private readonly rounds = new Map<number, Round>();
 
-  constructor(private readonly deps: Pick<Deps, "db" | "now" | "tutor" | "bossEnabled">) {}
+  constructor(private readonly deps: Pick<Deps, "db" | "now" | "tutor">) {}
 
   async open(userId: number, fresh: boolean): Promise<Reply> {
     const current = this.rounds.get(userId);
@@ -152,7 +149,7 @@ export class AppWordGuess {
     return show(round);
   }
 
-  async move(user: Pick<User, "id" | "timezone" | "modeBoss">, body: Record<string, unknown>): Promise<Reply> {
+  async move(user: Pick<User, "id" | "timezone">, body: Record<string, unknown>): Promise<Reply> {
     const { id, revision, action } = body;
     const round = this.rounds.get(user.id);
     if (!round || round.id !== id) return fail(410, "Раунд закончился. Открой новый.");
@@ -256,7 +253,7 @@ export class AppWordGuess {
     }
   }
 
-  private async finish(user: Pick<User, "id" | "timezone" | "modeBoss">, word: GuessWord, attempts: number | null, phrase: string) {
+  private async finish(user: Pick<User, "id" | "timezone">, word: GuessWord, attempts: number | null, phrase: string) {
     const { db, now } = this.deps;
     const playedAt = now();
     // Пока идёт запрос к модели, человек может убрать карточку на другом устройстве.
@@ -266,8 +263,7 @@ export class AppWordGuess {
       playedAt: sql<Date>`${playedAt.getTime()}`.as("played_at"),
     }).from(cards).where(and(eq(cards.id, word.cardId), eq(cards.userId, user.id))))
       .onConflictDoUpdate({ target: wordGuessProgress.cardId, set: { attempts, playedAt } });
-    const energy = bossEnabled(user, this.deps.bossEnabled) ? GUESS_ENERGY : 0;
-    const credited = attempts !== null && await recordStudyActivity(db, user, playedAt, "explain", normalizeTerm(word.term), energy);
-    word.result = { term: word.term, attempts, previousAttempts: word.previousAttempts, phrase, ...(credited && energy ? { energy } : {}) };
+    if (attempts !== null) await recordStudyActivity(db, user, playedAt, "explain", normalizeTerm(word.term));
+    word.result = { term: word.term, attempts, previousAttempts: word.previousAttempts, phrase };
   }
 }

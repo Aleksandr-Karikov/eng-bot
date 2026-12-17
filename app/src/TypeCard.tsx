@@ -27,7 +27,7 @@ function Marked({ text }: { text: string }) {
  * проверка и оценка — на сервере; разбор остаётся до «Дальше». onRated — карточка оценена (для отмены), onRateSelf —
  * проверить не вышло и человек оценил себя сам.
  */
-export function TypeCard({ card, voice, onRated, onRateSelf, onNext }: { card: Card; voice?: VoiceAccent | null; onRated: (energy: number, correct: boolean) => void; onRateSelf: (a: Answer) => void; onNext: () => void }) {
+export function TypeCard({ card, voice, onRated, onRateSelf, onNext }: { card: Card; voice?: VoiceAccent | null; onRated: (correct: boolean) => void; onRateSelf: (a: Answer) => void; onNext: () => void }) {
   const visible = useContext(PageVisible);
   const played = useRef<Card>();
   const [answer, setAnswer] = useState("");
@@ -72,7 +72,7 @@ export function TypeCard({ card, voice, onRated, onRateSelf, onNext }: { card: C
         const r = await checkAnswer(card, answerText, dunno);
         setResult(r);
         haptic.done(Boolean(r.correct));
-        if (!r.unchecked) onRated(r.energy ?? 0, Boolean(r.correct));
+        if (!r.unchecked) onRated(Boolean(r.correct));
       } catch (err) {
         haptic.done(false);
         // Карточка успела измениться или уйти в очередь, пока был открыт диктант.

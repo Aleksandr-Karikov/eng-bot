@@ -4,15 +4,11 @@ import type { StudyLanguage } from "./language";
 import type { assessmentItems, AssessmentResult } from "../../src/app/assessment";
 import { retryServerDown } from "./retry";
 import { retrieveRawInitData } from "@telegram-apps/sdk-react";
-import type { CombatTarget, HUNTER_RELICS, MobId } from "../../src/combat-mobs";
-import type { BossDuelTurn, DuelScene } from "../../src/app/boss-duel";
-import type { BossId } from "../../src/boss-opponents";
 import type { WordGuessFeedback, WordGuessRound } from "../../src/app/word-guess";
 import type { AppTranslation } from "../../src/app/translate";
 import type { TranslationDirection } from "../../src/llm/tutor";
 import type { DailyTasksState } from "../../src/services/study-activities";
 import type { ProgressReport, ProgressDashboard } from "../../src/services/progress";
-export type { CombatTarget } from "../../src/combat-mobs";
 
 /** Вопрос с вариантами; filled — предложение с верным ответом на месте пропуска. */
 export interface Quiz {
@@ -84,8 +80,6 @@ export interface Me {
   recallPreference?: RecallMethod;
   /** Что играть самим при показе карточки: null — озвучка выключена. */
   voice: VoiceAccent | null;
-  /** Режим «босс недели» включён: без него вкладка не показывается. */
-  boss?: boolean;
   /** Изучаемый язык текущей комнаты. */
   language?: StudyLanguage;
 }
@@ -138,8 +132,7 @@ const post = <T>(path: string, body: object = {}) =>
  *
  * Пока процесс бота перезапускается после падения, Nginx отдаёт 502. Без повтора ответ человека
  * пропадал молча; с ним он доходит со второй попытки. Повторяем только то, что сервер сам защищает
- * от двойного срабатывания: оценка карточки сверяет `reps`, бой босса — `requestId`, диктант и cloze —
- * тоже `reps`, а покупка усиления проверяет баланс.
+ * от двойного срабатывания: оценка карточки, диктант и cloze сверяют `reps`.
  *
  * Чего здесь нет намеренно: черновики и квоты (`/prepare`, `/mnemonic`, генерация) — повтор потратил бы
  * лимит дважды, и «сохранить ошибки» — повтор дописал бы их ещё раз.
@@ -159,7 +152,7 @@ export const submitAssessment = (answers: Array<number | null>, writing: string[
   post<AssessmentResult>("/api/assessment", { answers, writing });
 
 /**
- * Сообщить боту пояс телефона. Telegram пояса не отдаёт, а от него зависят границы недели босса,
+ * Сообщить боту пояс телефона. Telegram пояса не отдаёт, а от него зависят границы учебного дня,
  * поэтому приложение — единственный честный источник. Ошибку не показываем: пояс — не то, ради чего
  * человек открыл приложение, и сбой здесь не должен мешать учиться.
  */
@@ -211,7 +204,7 @@ export const getQueue = (mode: QueueMode, { extra, summaryOnly }: { extra: boole
 export const sendDrillAnswer = (item: DrillItem, correct: boolean) =>
   post<{ progress: DrillProgress | null }>("/api/drill", { category: item.category, correct }).then((r) => r.progress);
 export const sendAnswer = (card: Card, answer: CardAnswer) =>
-  postRetry<{ result: "ok" | "stale" | "practice" | "waiting"; recallKey?: string; damage: number; energy?: number }>("/api/answer", { cardId: card.cardId, reps: card.reps, answer, trackRecall: Boolean(card.quickRecall), stage: card.stage, practice: card.practice, extra: card.extra });
+  postRetry<{ result: "ok" | "stale" | "practice" | "waiting"; recallKey?: string }>("/api/answer", { cardId: card.cardId, reps: card.reps, answer, trackRecall: Boolean(card.quickRecall), stage: card.stage, practice: card.practice, extra: card.extra });
 export const finishRecall = (cardId: number, key: string, method: RecallMethod, seconds: number) =>
   postRetry("/api/recall-practice", { cardId, key, method, seconds });
 export const undoAnswer = (card: Card) => postRetry("/api/undo", { cardId: card.cardId });
@@ -274,8 +267,6 @@ export interface Settings {
   weeklyReport: boolean;
   modes: Toggle[];
   drill: boolean;
-  /** Босс недели — режим-игра поверх цели комнаты. Нет поля — режим выключен целиком (BOSS_ENABLED=0). */
-  boss?: boolean;
   card: Toggle[];
   /** 🆕 Сколько новых слов показывать за день (E30). 0 — без ограничения. */
   newPerDay: number;
@@ -292,7 +283,6 @@ export type SettingChange =
   | { notifyDue: boolean }
   | { weeklyReport: boolean }
   | { drill: boolean }
-  | { boss: boolean }
   | { mode: string; on: boolean }
   | { cardPart: string; on: boolean }
   | { newPerDay: number }
@@ -340,8 +330,6 @@ export const wordPictureUrl = (wordId: number) => cachedPicture(`word=${wordId}`
 
 /** Итог проверки ответа текстом. unchecked — проверить не вышло: человек оценивает себя сам. */
 export interface CheckResult {
-  damage: number;
-  energy?: number;
   correct?: boolean;
   unchecked?: boolean;
   /** Диктант: exact — верно, close — с опечаткой (засчитано), wrong — нет. */
@@ -397,12 +385,11 @@ export const startAppTranslation = (direction: TranslationDirection, previousId?
 export const answerAppTranslation = (id: string, answer: string, skip = false) =>
   post<AppTranslationResponse>("/api/translate/answer", { id, answer, skip });
 export const getDailyTasks = () => call<DailyTasksState>("/api/daily-tasks");
-export const claimDailyTask = (id: string, day: string) => postRetry<DailyTasksState>("/api/daily-tasks/claim", { id, day });
 
 export const saveMistakes = (id: number, save: boolean) => post("/api/mistakes", { id, save });
 
 type ProgressFriend = { id: number; name: string };
-export type Progress = ProgressReport & { skills?: Awaited<ReturnType<typeof import("../../src/services/personal-practice").practiceProfile>>; methods?: RecallProfile; shareProgress: boolean; friends: ProgressFriend[] };
+export type Progress = ProgressReport & { trophies: Awaited<ReturnType<typeof import("../../src/services/trophies").userTrophies>>; skills?: Awaited<ReturnType<typeof import("../../src/services/personal-practice").practiceProfile>>; methods?: RecallProfile; shareProgress: boolean; friends: ProgressFriend[] };
 export type FriendProgress = Pick<ProgressDashboard, "activity" | "calendar"> & ProgressFriend;
 
 export const getProgress = (signal: AbortSignal) => call<Progress>("/api/progress", { signal });
@@ -444,7 +431,6 @@ export interface GrammarAnswer {
   done: number;
   total: number;
   passed: boolean;
-  energy?: number;
 }
 
 export const getGrammar = () => call<{ topics: GrammarTopic[]; passed: number; total: number; ok: true }>("/api/grammar");
@@ -453,122 +439,6 @@ export const sendGrammarAnswer = (exerciseId: number, answer: string) =>
   postRetry<{ result: GrammarAnswer; ok: true }>("/api/grammar/answer", { exerciseId, answer });
 export const askGrammar = (exerciseId: number, learnerAnswer: string, question: string) =>
   post<{ explanation: string }>("/api/grammar/ask", { exerciseId, learnerAnswer, question });
-
-/** Босс недели: состояние боя и лента ударов. `enabled: false` — режим выключен человеком. */
-export interface BossHit {
-  name: string;
-  damage: number;
-  /** ISO-время удара. */
-  at: string;
-}
-
-export interface Boss {
-  room: string;
-  opponent?: { id: BossId; name: string };
-  nextOpponent?: BossId;
-  week?: string;
-  /** 0…1+, больше 1 — добит с запасом. */
-  damage: number;
-  hp: number;
-  target: number;
-  done: number;
-  phase: "fresh" | "angry" | "furious" | "dead";
-  pace: "ahead" | "on-time" | "behind";
-  daysLeft: number;
-  byUser: Array<{ name: string; count: number }>;
-  /** Какой по счёту босс на этой неделе (1 — первый): добили — сразу следующий. */
-  round?: number;
-  /** Сколько боссов комната уже добила за эту неделю. */
-  kills?: number;
-  /** Урон, снятый с текущего босса. */
-  progress?: number;
-  /** HP текущего босса: у второй ступени он толще первой, и полоска считает по нему. */
-  bossHp?: number;
-  /** Ступень ладдера и круг: пройден весь ладдер — начинается следующий, сильнее. */
-  tier?: number;
-  cycle?: number;
-  /** Пояс комнаты: им подписывается время конца недели. */
-  timeZone?: string;
-}
-
-/** Монеты недели и уровень усиления: монеты — это снятые HP, тратятся на +10% урона за уровень. */
-export type UpgradeKind = "damage" | "listen" | "writing";
-export type BossPurchase = UpgradeKind | "rune";
-export interface Coins {
-  offers: Array<{ kind: UpgradeKind; title: string; description: string; bonus: number; level: number; price: number | null }>;
-  coins: number;
-  level: number;
-  /** Цена следующего уровня; null — потолок. */
-  price: number | null;
-}
-
-/** Трофей: `count` — сколько раз получен, нет в earned — ещё не получен. */
-export interface Trophy {
-  kind: string;
-  emoji: string;
-  title: string;
-  how: string;
-}
-
-export interface Trophies {
-  all: Trophy[];
-  earned: Array<{ kind: string; count: number; lastWeek: string }>;
-  total: number;
-  of: number;
-}
-
-export interface HunterState {
-  weeks: number;
-  thisWeek: boolean;
-  relics: typeof HUNTER_RELICS;
-}
-
-export interface BossState {
-  enabled: boolean;
-  boss?: Boss;
-  hits: BossHit[];
-  total: number;
-  coins?: Coins;
-  trophies?: Trophies;
-  victory?: { finalBlow?: { name: string; at: string }; teamTrophy: boolean };
-  combat?: {
-    balance: number;
-    attackCost: number;
-    maxAttackStake: number;
-    roomId: number;
-    week: string;
-    mobs: Array<{ id: MobId; icon: string; name: string; hp: number; reward: string; defeated: boolean }>;
-    hunt?: HunterState;
-    streak?: {
-      days: number;
-      percent: number;
-      next: { days: number; percent: number } | null;
-      tiers: Array<{ days: number; percent: number }>;
-    };
-    rune?: { price: number; owned: boolean };
-  };
-}
-
-export const getBoss = () => call<BossState & { ok: true }>("/api/boss");
-export const fight = (action: { target: Exclude<CombatTarget, "boss">; roomId: number; week: string; requestId: string; maxDamageDeci: number }) =>
-  postRetry<BossState & { ok: true; notice?: string }>("/api/boss/combat", action);
-
-export type BossAttack = { id: string; revision: number; stake: number } & (
-  | { kind: "question"; number: number; total: number; term: string; options: string[]; damage: number; nextDamage: number; missDamage: number }
-  | { kind: "decision"; damage: number; nextDamage: number; missDamage: number }
-  | BossDuelTurn
-  | { kind: "done"; damage: number; translation?: string; scene?: string; duel?: DuelScene }
-);
-export type BossMove = { move: "answer"; choice: number } | { move: "stop" | "risk" }
-  | { move: "phrase"; action: string; order: number[] };
-type AttackReply = { attack: BossAttack; arena?: BossState };
-
-export const startBossAttack = (stake: number, opponent: BossId) => postRetry<AttackReply>("/api/boss/attack", { stake, mode: "duel", opponent });
-export const moveBossAttack = (attack: BossAttack, move: BossMove) =>
-  postRetry<AttackReply>("/api/boss/attack/move", { id: attack.id, revision: attack.revision, ...move });
-
-/** Купить усиление; в ответ приходит новое состояние босса. */
-export const buyUpgrade = (kind: BossPurchase) => postRetry<BossState & { ok: true }>("/api/boss/upgrade", { kind });
 
 /** Черновик нового слова — как в /add: всё, что подготовила модель; перевод и объяснение можно поправить. */
 export interface WordDraft {

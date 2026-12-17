@@ -110,7 +110,7 @@ export function WordPage({ id, status, onClose, learning }: {
 
   const contexts = [...word.moreContexts.map((c) => c.text), word.context].filter(Boolean);
   return (
-    <List>
+    <List className="word-profile">
       <div className="word-head">
         <Title level="1" weight="2">
           {word.term}

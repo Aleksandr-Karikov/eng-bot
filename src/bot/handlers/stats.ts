@@ -1,6 +1,5 @@
 import type { Bot } from "grammy";
 import { EN } from "../../lang";
-import { bossEnabled, bossFeed, bossOf, buyUpgrade, coinState, personalDamage } from "../../services/boss";
 import { findRoomByChat, getRoom } from "../../services/rooms";
 import { goalProgress, setWeeklyGoal } from "../../services/goals";
 import { roomTimeZone } from "../../services/digest";
@@ -11,8 +10,8 @@ import { MAX_LEARNING_LIMIT, setActiveLearningLimit, setNewPerDay, updateUser } 
 import { parseHHMM } from "../../time";
 import { decodeCb } from "../callbacks";
 import { HTML, type BotContext, type Deps } from "../context";
-import { bossKeyboard, settingsKeyboard } from "../keyboards";
-import { bossHitsText, bossText, goalText, settingsText, statsText } from "../texts";
+import { settingsKeyboard } from "../keyboards";
+import { goalText, settingsText, statsText } from "../texts";
 import type { Stage } from "../../services/exercises";
 import type { User } from "../../db/schema";
 
@@ -53,66 +52,11 @@ export function registerStats(bot: Bot<BotContext>, deps: Deps): void {
     const arg = ctx.match.trim().toLowerCase();
     if (arg) {
       const goal = arg === "auto" ? 0 : Number(arg);
-      if (!Number.isInteger(goal) || goal < 0 || goal > 100_000) return void (await ctx.reply("Формат: /goal 600 — цель в HP на неделю, или /goal auto"));
+      if (!Number.isInteger(goal) || goal < 0 || goal > 100_000) return void (await ctx.reply("Формат: /goal 600 — число ответов на неделю, или /goal auto"));
       await setWeeklyGoal(deps.db, room.id, goal);
     }
     const fresh = (await getRoom(deps.db, room.id)) ?? room;
     await ctx.reply(goalText(fresh.name, await goalProgress(deps.db, fresh, deps.now()), roomTimeZone(fresh)), HTML);
-  });
-
-  /**
-   * 🐉 /boss — босс недели своими словами: HP, темп, кто сколько снял и кнопка ленты ударов.
-   * Тот же расчёт, что /goal, поэтому режим ничего не «зарабатывает» и не может разойтись с целью.
-   */
-  bot.command("boss", async (ctx) => {
-    // Рубильник выключен — режима нет ни у кого, и /boss честно об этом говорит вместо пустого боя.
-    if (deps.bossEnabled === false) return void (await ctx.reply("🐉 Босс сейчас выключен целиком. Включить — BOSS_ENABLED=1 в .env и перезапуск."));
-    const room =
-      ctx.chat.type !== "private"
-        ? await findRoomByChat(deps.db, ctx.chat.id)
-        : ctx.user.currentRoomId != null
-          ? await getRoom(deps.db, ctx.user.currentRoomId)
-          : undefined;
-    if (!room) return void (await ctx.reply(ctx.chat.type !== "private" ? "Эта группа ещё не привязана к комнате — /link" : "Сначала создай комнату — /room"));
-    // Выключенный режим — не прячем команду совсем: говорим, где включить, и всё равно показываем бой.
-    const boss = await bossOf(deps.db, room, deps.now());
-    const feed = await bossFeed(deps.db, room, deps.now(), 3);
-    const own = bossEnabled(ctx.user, deps.bossEnabled);
-    const hint = own ? "" : "\n\n<i>Режим выключен в /settings → 🎯 Упражнения. Включи, чтобы босс был и в приложении.</i>";
-    await ctx.reply(bossText(boss, feed) + hint, { ...HTML, reply_markup: bossKeyboard(own) });
-  });
-
-  /** 🪙 /upgrade — купить усиление из бота, не открывая приложение. */
-  bot.command("upgrade", async (ctx) => {
-    if (deps.bossEnabled === false) return void (await ctx.reply("🐉 Босс сейчас выключен целиком. Включить — BOSS_ENABLED=1 в .env и перезапуск."));
-    const room = ctx.user.currentRoomId != null ? await getRoom(deps.db, ctx.user.currentRoomId) : undefined;
-    if (!room) return void (await ctx.reply("Сначала создай комнату — /room"));
-    const now = deps.now();
-    const state = coinState(await personalDamage(deps.db, ctx.user.id, now), ctx.user, now);
-    if (state.price === null) return void (await ctx.reply(`⚔️ Усиление уже максимальное: +${state.level * 10}% к урону.`));
-    if (state.coins < state.price) {
-      return void (await ctx.reply(
-        `🪙 Монет на этой неделе: ${state.coins}, а следующий уровень стоит ${state.price}.\nКарточки дают энергию. За урон в бою с боссом начисляются монеты.`,
-      ));
-    }
-    const result = await buyUpgrade(deps.db, ctx.user.id, await personalDamage(deps.db, ctx.user.id, now), now);
-    if (result !== "ok") return void (await ctx.reply("Покупка не прошла. Проверь баланс и попробуй ещё раз."));
-    await ctx.reply(`⚔️ Куплено! Усиление +${(state.level + 1) * 10}% к урону. Монеты недели сгорают в воскресенье — трать до конца недели.`);
-  });
-
-  bot.callbackQuery(/^bh$/, async (ctx) => {
-    const room =
-      ctx.chat?.type === "private"
-        ? ctx.user.currentRoomId != null
-          ? await getRoom(deps.db, ctx.user.currentRoomId)
-          : undefined
-        : ctx.chat
-          ? await findRoomByChat(deps.db, ctx.chat.id)
-          : undefined;
-    if (!room) return void (await ctx.answerCallbackQuery({ text: "Нет комнаты" }));
-    const feed = await bossFeed(deps.db, room, deps.now(), 10);
-    await ctx.answerCallbackQuery();
-    await ctx.reply(bossHitsText(feed.hits, ctx.user.timezone), HTML);
   });
 
   bot.command("settings", async (ctx) => {
@@ -158,13 +102,6 @@ export function registerStats(bot: Bot<BotContext>, deps: Deps): void {
   bot.callbackQuery(/^md$/, async (ctx) => {
     const user = await updateUser(deps.db, ctx.user.id, { modeDrill: !ctx.user.modeDrill });
     await ctx.answerCallbackQuery({ text: user.modeDrill ? "Включено" : "Выключено" });
-    await ctx.editMessageReplyMarkup({ reply_markup: settingsKeyboard(user, "modes") });
-  });
-
-  // 🐉 Босс недели — такой же личный режим, как вопросы по ошибкам: выключил, и остаются обычные числа.
-  bot.callbackQuery(/^bm$/, async (ctx) => {
-    const user = await updateUser(deps.db, ctx.user.id, { modeBoss: !ctx.user.modeBoss });
-    await ctx.answerCallbackQuery({ text: user.modeBoss ? "Босс включён" : "Босс выключен" });
     await ctx.editMessageReplyMarkup({ reply_markup: settingsKeyboard(user, "modes") });
   });
 

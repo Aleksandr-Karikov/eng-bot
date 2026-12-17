@@ -1,10 +1,9 @@
 import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { cards, reviewLogs, rooms, roomMembers, trophies, users, words, type Room, type User } from "../db/schema";
-import { DIGEST_TIME, FALLBACK_TZ, latestDigestMoment, roomTimeZone, WEEK_MS } from "./digest";
-import { localMoment, localParts } from "../time";
-import { answerWeight, goalProgress } from "./goals";
-import { bossStrikes } from "./combat-ledger";
+import { FALLBACK_TZ, latestDigestMoment, roomTimeZone, WEEK_MS } from "./digest";
+import { localParts } from "../time";
+import { DEFAULT_WEEKLY_GOAL, gradedReview } from "./goals";
 
 /**
  * 🏆 Трофеи недели.
@@ -12,10 +11,8 @@ import { bossStrikes } from "./combat-ledger";
  * Правила, из которых всё следует:
  *
  * 1. Трофей — следствие обычной тренировки, а не отдельное действие. Ничего не награждается за «зайди».
- * 2. Трофей проверяется по данным, которые уже пишутся: review_logs, word_uses, mistakes, duel_points.
- * 3. «Мемные» трофеи одноразовые. Иначе «Пацифист» выдаётся каждую неделю тому, кто бросил играть,
- *    и превращается из шутки в поощрение.
- * 4. Комнатные трофеи (больше всех, меньше всех) требуют 2+ участников: в личном словаре сравнивать не с кем.
+ * 2. Учитываются оценки карточек, кроме «Уже знаю».
+ * 3. Сравнение с другими доступно в общих комнатах.
  *
  * Выдаются раз в неделю, в воскресенье вместе с дайджестом — когда неделя закрыта и считать есть что.
  */
@@ -35,24 +32,19 @@ export interface TrophyDef {
 }
 
 export const TROPHIES: TrophyDef[] = [
-  // ⚔️ Боевые
-  { kind: "killer", emoji: "💀", title: "Добил", how: "твой удар снял последние HP босса", repeat: "weekly" },
-  { kind: "team-win", emoji: "🏆", title: "Победа команды", how: "вместе с комнатой победил босса и внёс урон", repeat: "weekly", needsCompany: true },
-  { kind: "oneshot", emoji: "⚡", title: "Ваншот", how: "добил босса, у которого оставалось ≤10 HP", repeat: "weekly" },
-  { kind: "overkill", emoji: "🔥", title: "С запасом", how: "урон ≥150% цели недели", repeat: "weekly" },
-  { kind: "last-hour", emoji: "⏰", title: "В последний час", how: "босс добит за ≤3 часа до конца недели", repeat: "weekly" },
-  { kind: "top", emoji: "👑", title: "Больше всех", how: "первый по урону в комнате", repeat: "weekly", needsCompany: true },
+  // Общая цель и личный вклад
+  { kind: "team-win", emoji: "🏆", title: "Победа команды", how: "участвовал в выполнении цели комнаты", repeat: "weekly", needsCompany: true },
+  { kind: "overkill", emoji: "🔥", title: "С запасом", how: "комната выполнила не менее 150% цели недели", repeat: "weekly" },
+  { kind: "top", emoji: "👑", title: "Больше всех", how: "больше всех ответов в комнате", repeat: "weekly", needsCompany: true },
   { kind: "almost", emoji: "🥈", title: "Почти", how: "второе место, отставание ≤5%", repeat: "weekly", needsCompany: true },
 
   // 🃏 Мемные — все одноразовые
-  { kind: "pacifist", emoji: "🕊", title: "Пацифист", how: "меньше всех урона в комнате, но бил", repeat: "once", needsCompany: true },
-  { kind: "carried", emoji: "🛌", title: "Тебя протащили", how: "сам не бил, а комнату добили", repeat: "once", needsCompany: true },
-  { kind: "night", emoji: "🌙", title: "Ночной охотник", how: "≥30% ответов между 00:00 и 05:00", repeat: "once" },
+  { kind: "night", emoji: "🌙", title: "Ночной охотник", how: "от 10 ответов за неделю, из них ≥30% между 00:00 и 05:00", repeat: "once" },
   { kind: "forgetful", emoji: "😭", title: "Забывчивый", how: "больше всех «Забыл» в комнате", repeat: "once", needsCompany: true },
 
   // 💪 Упорство
   { kind: "iron-week", emoji: "🔥", title: "Железная неделя", how: "отвечал все 7 дней без пропуска", repeat: "weekly" },
-  { kind: "early-bird", emoji: "🌅", title: "Ранняя птица", how: "≥50% ответов до 9 утра", repeat: "weekly" },
+  { kind: "early-bird", emoji: "🌅", title: "Ранняя птица", how: "от 10 ответов за неделю, из них ≥50% до 9 утра", repeat: "weekly" },
 
   // 🎓 Умения
   { kind: "listener", emoji: "🎧", title: "На слух", how: "≥20 диктантов за неделю", repeat: "weekly" },
@@ -62,7 +54,6 @@ export const TROPHIES: TrophyDef[] = [
 
 export const TROPHY_BY_KIND = new Map(TROPHIES.map((t) => [t.kind, t]));
 
-const HOUR_MS = 60 * 60_000;
 /**
  * Час суток в поясе комнаты: «ночной охотник» и «ранняя птица» должны считаться там, где живёт комната,
  * а не по общему поясу. Иначе у человека в Москве ночные ответы попадали бы в «утро».
@@ -81,18 +72,12 @@ export interface FoundTrophy {
 export interface WeekFacts {
   week: string;
   room: Room;
-  /** Урон каждого участника: userId → HP. */
-  damage: Map<number, number>;
   /** Сырые ответы каждого: для «Железной недели» и точности. */
   answers: Map<number, Array<{ rating: string; stage: string | null; at: Date }>>;
-  /** Кто добил босса и когда. */
-  killer?: number;
-  killedAt?: Date;
-  hpBeforeKill?: number;
   target: number;
   done: number;
   members: number;
-  /** Пояс комнаты: в нём считаются «ночь», «утро» и «последний час» — там же, где кончается неделя. */
+  /** Пояс комнаты: в нём считаются «ночь» и «утро» — там же, где кончается неделя. */
   timeZone: string;
 }
 
@@ -101,13 +86,12 @@ export async function weekFacts(db: Db, room: Room, now: Date): Promise<WeekFact
   const week = latestDigestMoment(now, roomTimeZone(room));
   const end = week.at;
   const start = new Date(end.getTime() - WEEK_MS);
-  const progress = await goalProgress(db, room, now, start);
   const rows = await db
-    .select({ userId: reviewLogs.userId, rating: reviewLogs.rating, stage: reviewLogs.stage, at: reviewLogs.reviewedAt, damageDeci: reviewLogs.damageDeci, banked: reviewLogs.banked })
+    .select({ userId: reviewLogs.userId, rating: reviewLogs.rating, stage: reviewLogs.stage, at: reviewLogs.reviewedAt })
     .from(reviewLogs)
     .innerJoin(cards, eq(reviewLogs.cardId, cards.id))
     .innerJoin(words, eq(cards.wordId, words.id))
-    .where(and(eq(words.roomId, room.id), gte(reviewLogs.reviewedAt, start), lt(reviewLogs.reviewedAt, end)))
+    .where(and(eq(words.roomId, room.id), gradedReview, gte(reviewLogs.reviewedAt, start), lt(reviewLogs.reviewedAt, end)))
     .orderBy(asc(reviewLogs.reviewedAt), asc(reviewLogs.id));
 
   const answers = new Map<number, Array<{ rating: string; stage: string | null; at: Date }>>();
@@ -116,41 +100,12 @@ export async function weekFacts(db: Db, room: Room, now: Date): Promise<WeekFact
     list.push({ rating: r.rating, stage: r.stage, at: r.at });
     answers.set(r.userId, list);
   }
-  const strikes = [
-    ...rows.filter((row) => !row.banked).map((row) => ({
-      ...row, damageDeci: row.damageDeci ?? Math.round(answerWeight(row.rating, row.stage) * 10),
-    })),
-    ...await bossStrikes(db, room.id, start, end),
-  ].sort((a, b) => a.at.getTime() - b.at.getTime());
-  const damage = new Map<number, number>();
-  for (const r of strikes) {
-    damage.set(r.userId, (damage.get(r.userId) ?? 0) + r.damageDeci);
-  }
-  for (const [id, deci] of damage) damage.set(id, deci / 10);
-  // Кто добил: последний ответ, после которого цель была пройдена. Считаем накопительно.
-  let sum = 0;
-  let killer: number | undefined;
-  let killedAt: Date | undefined;
-  let hpBeforeKill: number | undefined;
-  for (const r of strikes) {
-    const before = progress.target - sum / 10;
-    sum += r.damageDeci;
-    if (sum >= progress.target * 10 && killer === undefined) {
-      hpBeforeKill = before;
-      killer = r.userId;
-      killedAt = r.at;
-    }
-  }
   return {
     week: week.date,
     room,
-    damage,
     answers,
-    killer,
-    killedAt,
-    hpBeforeKill,
-    target: progress.target,
-    done: progress.done,
+    target: room.weeklyGoal || DEFAULT_WEEKLY_GOAL,
+    done: rows.length,
     members: (await db.select().from(roomMembers).where(eq(roomMembers.roomId, room.id))).length,
     timeZone: roomTimeZone(room),
   };
@@ -158,8 +113,8 @@ export async function weekFacts(db: Db, room: Room, now: Date): Promise<WeekFact
 
 /** Трофеи одного человека за закрытую неделю. Чистая функция — тестируется без базы. */
 export function trophiesFor(facts: WeekFacts, userId: number, alreadyOnce: Set<string>): FoundTrophy[] {
-  const mine = facts.damage.get(userId) ?? 0;
   const mineAnswers = facts.answers.get(userId) ?? [];
+  const mine = mineAnswers.length;
   const found: FoundTrophy[] = [];
   const add = (kind: string, value = mine) => {
     const def = TROPHY_BY_KIND.get(kind);
@@ -170,35 +125,19 @@ export function trophiesFor(facts: WeekFacts, userId: number, alreadyOnce: Set<s
     found.push({ kind, value });
   };
 
-  if (mineAnswers.length === 0 && mine === 0) {
-    // 🛌 «Тебя протащили» и 🪑 «Скамейка» — про тех, кто не пришёл, но это разные шутки.
-    if (facts.members >= 2 && facts.killer !== undefined && facts.killer !== userId) add("carried", 0);
-    return found;
-  }
+  if (!mine) return found;
+  if (facts.done >= facts.target) add("team-win");
+  if (facts.done >= facts.target * 1.5) add("overkill");
 
-  const others = [...facts.damage.entries()].filter(([id]) => id !== userId);
-  const othersMax = Math.max(0, ...others.map(([, hp]) => hp));
-  const othersMin = others.length ? Math.min(...others.map(([, hp]) => hp)) : 0;
-  const total = facts.done;
-
-  // ⚔️ Боевые
-  if (mine > 0 && facts.killer !== undefined) add("team-win");
-  if (facts.killer === userId) add("killer");
-  // ⏰ Добил в последние три часа недели.
-  if (facts.killedAt && facts.killer === userId && closeToEnd(facts.killedAt, facts.week, facts.timeZone)) add("last-hour");
-  // ⚡ Мой удар добил босса, у которого оставалось не больше 10 HP.
-  if (facts.killer === userId && facts.hpBeforeKill !== undefined && facts.hpBeforeKill <= 10) add("oneshot");
-  // 🔥 Комната смела босса с запасом.
-  if (total >= facts.target * 1.5) add("overkill");
-
+  const others = [...facts.answers.keys()].filter((id) => id !== userId);
   if (others.length) {
-    if (mine > othersMax) add("top");
-    else if (others.filter(([, hp]) => hp > mine).length === 1 && othersMax - mine <= othersMax * 0.05) add("almost");
-    // 🕊 Пацифист: меньше всех, но бил — шутка для того, кто еле приложился.
-    if (mine < othersMin && mine > 0) add("pacifist");
+    const counts = others.map(id => facts.answers.get(id)!.length);
+    const max = Math.max(...counts);
+    if (mine > max) add("top");
+    else if (counts.filter(n => n > mine).length === 1 && max - mine <= max * 0.05) add("almost");
     // 😭 Забывчивый: больше всех «Забыл».
     const forgot = (id: number) => (facts.answers.get(id) ?? []).filter((a) => a.rating === "again").length;
-    if (forgot(userId) > Math.max(...others.map(([id]) => forgot(id)))) add("forgetful", forgot(userId));
+    if (forgot(userId) > Math.max(...others.map(forgot))) add("forgetful", forgot(userId));
   }
 
   // 🌙 Ночной охотник: треть ответов после полуночи.
@@ -219,18 +158,6 @@ export function trophiesFor(facts: WeekFacts, userId: number, alreadyOnce: Set<s
   if (mineAnswers.length >= 100 && good / mineAnswers.length >= 0.9) add("sniper", mineAnswers.length);
 
   return found;
-}
-
-/**
- * Добит ли босс в последние три часа недели — по поясу комнаты, а не по зашитому смещению.
- *
- * Границы с обеих сторон: удар должен быть ДО конца недели и не раньше чем за три часа. Без нижней
- * границы удар, записанный после конца недели (в другой пояса это возможно на стыке), считался бы
- * «последним часом» с отрицательной разницей.
- */
-function closeToEnd(killedAt: Date, week: string, timeZone: string): boolean {
-  const left = localMoment(timeZone, week, DIGEST_TIME).getTime() - killedAt.getTime();
-  return left >= 0 && left <= 3 * HOUR_MS;
 }
 
 /**
@@ -283,8 +210,7 @@ export async function collectTrophies(db: Db, now: Date, options: CollectTrophie
     }
     const weeksThis = mintedThisWeek.get(week) ?? new Set<string>();
     mintedThisWeek.set(week, weeksThis);
-    const members = await db.select({ userId: roomMembers.userId }).from(roomMembers).where(eq(roomMembers.roomId, room.id));
-    for (const userId of new Set([...facts.damage.keys(), ...members.map((m) => m.userId)])) {
+    for (const userId of facts.answers.keys()) {
       const fresh = trophiesFor(facts, userId, onceHad.get(userId) ?? new Set()).filter((t) => !weeksThis.has(`${userId}:${t.kind}`) && (!options.weeklyOnly || TROPHY_BY_KIND.get(t.kind)?.repeat === "weekly"));
       if (fresh.length === 0) continue;
       for (const t of fresh) {
@@ -333,6 +259,7 @@ export async function userTrophies(db: Db, userId: number) {
   }
   return {
     earned: [...counts.values()],
+    remaining: TROPHIES.filter(def => !counts.has(def.kind)),
     total: counts.size,
     of: TROPHIES.length,
   };

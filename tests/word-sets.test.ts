@@ -34,7 +34,6 @@ describe("📦 word sets", () => {
   it("«учу» goes to the room the person chose, not blindly to the personal one; «знаю» just counts; both undo", async () => {
     const { h, user, shared } = await setup();
     const [river, tree] = await nextSetItems(h.db, user.id, (await listSets(h.db, user.id))[0].set.id);
-    // Человек выбрал общую комнату — туда и пойдут слова, иначе они не попадут в босса этой комнаты.
     expect(await setSetTarget(h.db, user, shared.id)).toEqual({ ok: true });
     const chosen = await updateUser(h.db, user.id, { setTargetRoomId: shared.id });
 
@@ -148,7 +147,7 @@ describe("📦 новичок в /learn", () => {
 });
 
 describe("📦 куда «учу» кладёт слово (setTarget)", () => {
-  it("без выбора берёт текущую комнату, чтобы слова попадали в босса этой комнаты", async () => {
+  it("без выбора берёт текущую комнату, чтобы новые слова попали в её словарь", async () => {
     const { h, user, shared } = await setup();
     const inShared = await updateUser(h.db, user.id, { currentRoomId: shared.id });
     const target = await setTarget(h.db, inShared, "en", T0);

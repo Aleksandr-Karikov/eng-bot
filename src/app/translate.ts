@@ -233,7 +233,7 @@ export class AppTranslate {
       const checkedAt = now();
       await this.track(user, exercise, seconds, review);
       if (review.correct && !dialog) {
-        await recordStudyActivity(db, user, checkedAt, "translate", sentenceKey(task.ru), 0);
+        await recordStudyActivity(db, user, checkedAt, "translate", sentenceKey(task.ru));
       }
       let recallResult: AppTranslationResult["recall"];
       if (recallTerm) {

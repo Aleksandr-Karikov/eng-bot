@@ -7,7 +7,6 @@ import { ALL_PARTS, type CardView } from "../services/card-view";
 import { answersOf, gapCount, gapSegments } from "../services/cloze";
 import { RESOLVE_STREAK, type DrillProgress, type MistakeProfile } from "../services/mistakes";
 import type { GoalProgress } from "../services/goals";
-import type { BossPace, BossPhase, BossState } from "../services/boss";
 import type { WeeklyReport } from "../services/weekly-report";
 import type { CheckResult } from "../llm/enricher";
 import type { LeaderRow, PersonalStats } from "../services/stats";
@@ -240,7 +239,7 @@ export function reminderText(
   const left = lastChance.hours <= 1
     ? "меньше часа"
     : `${lastChance.hours} ${plural(lastChance.hours, "час", "часа", "часов")}`;
-  return `${withFriend}\n\n⏳ До конца недели в «${esc(lastChance.roomName)}» — ${left}. Успей добить босса.${queue}`;
+  return `${withFriend}\n\n⏳ До конца недели в «${esc(lastChance.roomName)}» — ${left}. Прогресс — /goal.${queue}`;
 }
 
 function dayCount(days: number) {
@@ -316,13 +315,13 @@ export function weeklyReportText(r: WeeklyReport): string {
 export function goalText(roomName: string, g: GoalProgress, timeZone?: string): string {
   const percent = Math.round((g.done / Math.max(1, g.target)) * 100);
   const lines = [
-    `🎯 <b>Цель «${esc(roomName)}» на неделю</b>: ${g.done}/${g.target} HP${g.done >= g.target ? " ✅" : ""}`,
+    `🎯 <b>Цель «${esc(roomName)}» на неделю</b>: ${g.done}/${g.target} ${plural(g.target, "ответ", "ответа", "ответов")}${g.done >= g.target ? " ✅" : ""}`,
     `${progressBar(g.done, g.target)} ${percent}%`,
   ];
   if (g.byUser.length) lines.push(`Вклад: ${g.byUser.map((u) => `${esc(u.name)} ${u.count}`).join(" · ")}`);
   lines.push(
     "",
-    g.auto ? "Цель одна для всех — 100 HP. Своя — /goal 600" : "Вернуть общую цель — /goal auto",
+    g.auto ? "Один ответ на карточку — один шаг. Своя цель — /goal 600" : "Вернуть общую цель — /goal auto",
     weekEndNote(timeZone),
   );
   return lines.join("\n");
@@ -349,74 +348,7 @@ export function weekEndNote(timeZone?: string): string {
 export function trophiesText(earned: Array<{ emoji: string; title: string; how: string }>): string {
   const lines = earned.map((t) => `${t.emoji} <b>${esc(t.title)}</b> — ${esc(t.how)}`);
   const head = earned.length === 1 ? "🏆 <b>Новый трофей</b>" : `🏆 <b>Новые трофеи: ${earned.length}</b>`;
-  return [head, "", ...lines, "", "Вся коллекция — в приложении на вкладке 🐉"].join("\n");
-}
-
-/**
- * 🎯🎉 Комната добила цель недели — личное поздравление.
- *
- * Добивающий удар называется по имени: без него текст читался как отчёт («выполнила цель»), а
- * в пошаговой игре важен момент, когда босс упал, и кто это сделал. `finalBlow` есть только у
- * добивания; если его нет (цель закрыли суммой многих ударов), текст остаётся счётом.
- */
-export function goalReachedText(roomName: string, g: GoalProgress, finalBlow?: { name: string }): string {
-  const top = g.byUser[0] ? ` Больше всех — ${esc(g.byUser[0].name)} (${g.byUser[0].count})` : "";
-  const blow = finalBlow ? `\n⚔️ Добил(а): <b>${esc(finalBlow.name)}</b> — босс повержен!` : "";
-  return `🎯🎉 «${esc(roomName)}» выполнила цель недели: ${g.done}/${g.target} HP!${top}${blow}`;
-}
-
-/**
- * 🐉 Босс недели в /goal и /boss. Тот же расчёт, что у цели, но показан боем: HP, фаза, кто сколько снял.
- *
- * Порядок строк — от «что сейчас» к «что делать»: сначала босс и его HP, потом темп, потом люди.
- * Подпись босса меняется от фазы: он должен выглядеть живым, иначе это прогресс-бар с ушами.
- */
-export function bossText(b: BossState, feed?: { byUser: Array<{ name: string; damage: number }> }): string {
-  const percent = Math.round(Math.min(1, b.damage) * 100);
-  const role: Record<BossPhase, string> = {
-    fresh: "🐉 <b>Босс недели</b> — пока только проснулся",
-    angry: "🐲 <b>Босс злится</b> — дело пошло",
-    furious: "🔥 <b>Босс в ярости</b> — ещё немного",
-    dead: "💀 <b>Босс повержен</b>",
-  };
-  const pace: Record<BossPace, string> = {
-    ahead: "опережаете график 👍",
-    "on-time": "идёте в темпе",
-    behind: "отстаёте от графика",
-  };
-  const lines = [
-    role[b.phase],
-    esc(b.opponent.name),
-    `${progressBar(b.done, b.target)} ${percent}%`,
-    b.phase === "dead" ? `Урон: ${b.done} из ${b.target}. Следующий босс — в воскресенье, монеты ещё начисляются.` : `HP: ${b.hp} из ${b.bossHp} · ${pace[b.pace]}`,
-  ];
-  // Добитые боссы на этой неделе: арена не пустует, следующий уже стоит.
-  if (b.kills > 0) {
-    const word = b.kills === 1 ? "босс" : "боссов";
-    lines.push(`🏆 Добито на этой неделе: ${b.kills} ${word}. Сейчас на арене — ${b.round}-й.`);
-  }
-  if (b.phase !== "dead") {
-    lines.push(b.daysLeft > 0 ? `До конца недели — ${b.daysLeft} ${plural(b.daysLeft, "день", "дня", "дней")} (${weekEndNote(b.timeZone)}).` : "Последний день недели — добиваем сегодня.");
-    if (b.opponent.id === "sentinel") lines.push("В Mini App Страж атакует лучом или печатями. Угроза видна до хода.");
-    if (b.opponent.id === "frost") lines.push("В Mini App Ведьма замораживает мост или скрывается в тумане.");
-    if (b.opponent.id === "dragon" && b.phase === "furious") lines.push("Диктанты дают +20% к базовой энергии, пока Дракон в ярости.");
-  }
-  const byUser = feed?.byUser.length ? feed.byUser : b.byUser.map((u) => ({ name: u.name, damage: u.count }));
-  if (byUser.length) lines.push("", `Удары: ${byUser.map((u) => `${esc(u.name)} ${u.damage}`).join(" · ")}`);
-  lines.push("", "При включённом режиме босса карточки дают энергию. Учить — /learn. Атаковать — в Mini App.");
-  return lines.join("\n");
-}
-
-/**
- * Лента ударов: «Александр нанёс 12 урона». Своё в ленте тоже показываем — так видно, что удар засчитан.
- */
-export function bossHitsText(hits: Array<{ name: string; damage: number; at: Date }>, timeZone: string): string {
-  if (hits.length === 0) return "🐉 Пока тихо. Копи энергию в /learn и атакуй босса в Mini App.";
-  const lines = hits.slice(0, 10).map((h) => {
-    const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone }).format(h.at);
-    return `⚔️ <b>${esc(h.name)}</b> нанёс ${h.damage} HP урона в ${time}`;
-  });
-  return lines.join("\n");
+  return [head, "", ...lines, "", "Вся коллекция — в приложении во вкладке «Прогресс»"].join("\n");
 }
 
 /**
@@ -467,7 +399,7 @@ export function statsText(s: PersonalStats, roomName?: string, board?: LeaderRow
     lines.push("", `🏠 <b>${esc(roomName)}</b> — за неделю`);
     board.forEach((r, i) => lines.push(`${i + 1}. ${esc(r.name)} — ${r.reviews7d} повт., ${r.learned} выуч.`));
   }
-  if (goal) lines.push("", `🎯 Цель недели: ${goal.done}/${goal.target} ${progressBar(goal.done, goal.target)} — /goal · босс — /boss`);
+  if (goal) lines.push("", `🎯 Цель недели: ${goal.done}/${goal.target} ${progressBar(goal.done, goal.target)} — /goal`);
   return lines.join("\n");
 }
 
@@ -942,12 +874,10 @@ export function welcomeText(): string {
       "• Тема закрывается после 3 верных ответов подряд. /mistakes — над чем работаем",
     ]),
     section("👥 Вместе с друзьями", [
-      "• Твои слова — в личном словаре «Мои слова». Учить с друзьями — в общей комнате: /room → «Комната для друзей», позови их ссылкой (или вступи по ссылке друга). /link в группе — привязать её к комнате или сменить комнату (и язык). /roomtz — часовой пояс комнаты: по нему кончается неделя босса",
+      "• Твои слова — в личном словаре «Мои слова». Учить с друзьями — в общей комнате: /room → «Комната для друзей», позови их ссылкой (или вступи по ссылке друга). /link в группе — привязать её к комнате или сменить комнату (и язык). /roomtz — часовой пояс комнаты: по нему кончается учебная неделя",
       "• Новое слово друга приходит с вопросом «знаешь?»",
       "• /duel — дуэль в группе: кто быстрее переведёт",
       "• /goal — общая цель комнаты на неделю, /stats — прогресс",
-      "• 🐉 /boss — босс недели. Собирай энергию за карточки и атакуй во вкладке босса. Режим можно выключить в /settings",
-      "• 🪙 /upgrade — усиление за монеты недели: монеты это твой урон, каждый уровень даёт +10%. Сгорают в воскресенье",
       "• Личный итог недели приходит по воскресеньям, его можно отключить в /settings",
     ]),
     section("⚙️ Настройки", [
