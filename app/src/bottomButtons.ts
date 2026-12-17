@@ -1,6 +1,7 @@
 import { reportClientError } from "./api";
 import { mainButton, secondaryButton } from "@telegram-apps/sdk-react";
-import { useEffect, useState } from "react";
+import { PageVisible } from "./telegram";
+import { useContext, useEffect, useState } from "react";
 
 /** Кнопка внизу: текст и что делать по нажатию; undefined — спрятать. */
 export interface BottomButton {
@@ -27,9 +28,10 @@ function nativeAvailable(): boolean {
  * клиента, не скроллятся вместе с карточкой). Без них — вернёт false, и экран рисует свою закреплённую панель.
  */
 export function useBottomButtons(main?: BottomButton, secondary?: BottomButton): boolean {
+  const visible = useContext(PageVisible);
   const [isNative, setNative] = useState(nativeAvailable);
   useEffect(() => {
-    if (!isNative) return;
+    if (!isNative || !visible) return;
     const offs: Array<() => void> = [];
     // Каждая кнопка — отдельно: сбой второй не должен оставить первую со старым текстом.
     const setup = (where: string, apply: () => void): boolean => {
@@ -58,13 +60,13 @@ export function useBottomButtons(main?: BottomButton, secondary?: BottomButton):
       setNative(false);
     }
     return () => offs.forEach((off) => off());
-  }, [isNative, main?.text, secondary?.text, main?.onClick, secondary?.onClick]);
+  }, [visible, isNative, main?.text, secondary?.text, main?.onClick, secondary?.onClick]);
   // Экран ушёл (загрузка, ошибка) — кнопки не должны остаться висеть со старым текстом.
   useEffect(
     () => () => {
-      if (native) hideNative();
+      if (native && visible) hideNative();
     },
-    [isNative],
+    [isNative, visible],
   );
   return isNative;
 }

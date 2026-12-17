@@ -176,7 +176,9 @@ it("adapts the next task from independent attempts across sessions, separately b
   grade.mockRejectedValueOnce(new Error("offline"));
   expect((await request({ id: step.id, answer: "Yes." }, 100, "/answer")).status).toBe(503);
   expect(await db.select().from(translationAttempts)).toHaveLength(4);
-  await answer(step.id, "Yes.");
+  const advanced = await answer(step.id, "Yes.");
+  expect(advanced.result?.levelChange).toEqual({ to: 3 });
+  expect(await answer(step.id, "Yes.")).toEqual(advanced);
   vi.advanceTimersByTime(31 * MIN);
   const harder = await next();
   expect(harder.difficulty).toBe(3);
@@ -192,7 +194,7 @@ it("adapts the next task from independent attempts across sessions, separately b
   await answer(ordinary.id, "I can.");
   const another = await next(ordinary.id, "continue");
   expect(another.difficulty).toBe(3);
-  await answer(another.id, "I can.");
+  expect((await answer(another.id, "I can.")).result?.levelChange).toEqual({ to: 2 });
   const check = await next(another.id, "continue");
   expect(check.difficulty).toBe(2);
   expect(check.source).toBe("Возможно, я поеду туда завтра.");
@@ -211,6 +213,10 @@ it("mixes a hidden dialogue, separated contrasts and an independent lesson check
   const reply = await answer(step.id, "I need a gift.");
   expect(reply.result?.review).toMatchObject({ correct: true, usedWord: false });
   expect(await answer(step.id)).toEqual(reply);
+  const profile = await practiceProfile(db, user.id, T0);
+  expect(profile.dialogues).toEqual({ correct: 1, total: 1 });
+  expect(profile.levels.every(row => row.count === 0)).toBe(true);
+  expect(reply.result?.levelChange).toBeUndefined();
   expect(await db.select().from(translationAttempts)).toHaveLength(0);
   for (let i = 2; i <= 8; i++) {
     step = await next(step.id, "continue");

@@ -19,6 +19,7 @@ type Player = Pick<User, "id" | "timezone">;
 
 export type AppTranslationResult = {
   contrast?: { title: string; tip: string };
+  levelChange?: { to: TranslationDifficulty };
   delayed?: "day" | "week";
   answer: string;
   reference: string;
@@ -243,10 +244,10 @@ export class AppTranslate {
       }
       const mistakePractice = mistake && await finishTranslationMistake(db, mistake, exercise.id, review.mistakeCorrect ?? null, checkedAt);
       const saved = dialog ? [] : await rememberTranslationMistakes(db, user.id, direction, sourceOf(task, direction), answer, review, checkedAt);
-      if (!dialog) await recordTranslationAttempt(db, user.id, review.correct, checkedAt, direction,
+      const levelChange = dialog ? undefined : await recordTranslationAttempt(db, user.id, review.correct, checkedAt, direction,
         exercise.lesson?.intro || target?.kind === "contrast" ? undefined : exercise.difficulty);
       return this.complete(session, exercise, {
-        answer, reference, review, ...(recallResult ? { recall: recallResult } : {}),
+        answer, reference, review, levelChange, ...(recallResult ? { recall: recallResult } : {}),
         ...(mistakePractice ? { mistakePractice } : {}), ...(saved.length ? { rememberedMistakes: saved.length } : {}),
       }, saved);
     } catch {

@@ -146,6 +146,9 @@ export async function practiceProfile(db: Db, userId: number, now: Date) {
     if (e.outcome === "hit") row.hits++;
     skills.set(e.skill, row);
   }
+  // Вступительный диалог может быть без карточки. Засчитываем и уместный ответ своими словами.
+  const replies = events.filter(e => (e.kind === "dialogue" || e.kind === "day" || e.kind === "week") && e.outcome !== "shown");
+  const dialogues = { total: replies.length, correct: replies.filter(e => e.outcome !== "missed").length };
   const cutoff = now.getTime() - 7 * DAY;
   const mature = events.filter(e => e.reviewedAt.getTime() <= cutoff);
   const trained = firstTrained(mature);
@@ -156,7 +159,7 @@ export async function practiceProfile(db: Db, userId: number, now: Date) {
   const hits = [...checks.values()].filter(e => e.outcome === "hit").length;
   const seconds = mature.reduce((sum, e) => sum + e.seconds, 0);
   return {
-    levels, errors, skills: [...skills.values()].sort((a, b) => a.hits / a.tries - b.hits / b.tries),
+    dialogues, levels, errors, skills: [...skills.values()].sort((a, b) => a.hits / a.tries - b.hits / b.tries),
     week: { hits, checked: checks.size, trained: trained.size,
       perTen: seconds >= 600 && checks.size ? Math.round(hits * 6000 / seconds) / 10 : null },
   };

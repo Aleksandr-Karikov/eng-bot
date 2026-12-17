@@ -1,4 +1,5 @@
 import type { RecallSummary } from "../../src/services/recall-records";
+import { roundItems, roundWords, ROUND_SIZE, type RoundAnswer } from "./studyRound";
 import { QuickRecall } from "./QuickRecall";
 import { hasRepeat, nextRecall, scheduleRecall, startRecall, type CueChoice, type QuickStep } from "./recallPractice";
 import { RecallPrompt, RecallResults } from "./Recall";
@@ -9,7 +10,7 @@ import { setStudyLanguage, studyLanguage } from "./language";
 import { motion, useReducedMotion } from "motion/react";
 import { Button, Chip, Placeholder, Progress, Spinner, Text } from "@telegram-apps/telegram-ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { addWord, ApiError, getMe, getQueue, pictureUrl, prepareWord, finishRecall, sendAnswer, sendDrillAnswer, undoAnswer, wordAction, type CardAnswer, type Card, type DrillItem, type Me, type QueueItem, type QueueMode } from "./api";
+import { addWord, ApiError, getMe, getQueue, queueRevision, pictureUrl, prepareWord, finishRecall, sendAnswer, sendDrillAnswer, undoAnswer, wordAction, type CardAnswer, type Card, type DrillItem, type Me, type QueueItem, type QueueMode } from "./api";
 import { ChoiceCard } from "./ChoiceCard";
 import { TypeCard } from "./TypeCard";
 import { DialogueCard } from "./DialogueCard";
@@ -49,16 +50,17 @@ const UNDO_DEPTH = 5;
 type AnswerResult = Pick<Awaited<ReturnType<typeof sendAnswer>>, "result" | "energy" | "recallKey">;
 
 /** Карточки: очередь /learn со свайпами. */
-export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning, onDaily }: {
-  visible: boolean; corner: ReactNode; onSets: (setId?: number) => void; onSettings: () => void; onBoss: () => void; onLearning: () => void; onDaily: () => void;
+export function Learn({ dailyVisit, visible, corner, onSets, onSettings, onBoss, onLearning, onDaily }: {
+  dailyVisit: number; visible: boolean; corner: ReactNode; onSets: (setId?: number) => void; onSettings: () => void; onBoss: () => void; onLearning: () => void; onDaily: () => void;
 }) {
   const [correcting, setCorrecting] = useState<Card["word"]>();
   const [me, setMe] = useState<Me>();
   const [queue, setQueue] = useState<QueueItem[]>([]);
-  const [mode, setMode] = useState<QueueMode>(() =>
+  const [mode, setMode] = useState<QueueMode>(() => dailyVisit ? "all" :
     new URLSearchParams(window.location.search).get("tab") === "reviews" ? "reviews" : savedMode());
   const [recall, setRecall] = useState<RecallSummary>();
   const [done, setDone] = useState(0);
+  const [answers, setAnswers] = useState<RoundAnswer[]>([]);
   const [sessionEnergy, setSessionEnergy] = useState(0);
   const [dialogueVersion, setDialogueVersion] = useState(0);
   const [burst, setBurst] = useState<{ id: number; energy: number }>();
@@ -80,28 +82,41 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
   /** Оценки, которые ещё летят на сервер. */
   const pending = useRef(new Set<Promise<unknown>>());
   const loadVersion = useRef(0);
-  const requestedExtra = useRef(false);
+  const lastLoad = useRef<{ mode?: QueueMode; extra: boolean; completed: number }>({ extra: false, completed: 0 });
+  const revision = useRef(queueRevision);
+  const initial = useRef(true);
+  const daily = useRef(dailyVisit);
   const sessionVersion = useRef(0);
   const suspended = useRef(false);
 
-  const load = useCallback(async (extra = false) => {
+  const load = useCallback(async (completed = 0, extra = false) => {
     const version = ++loadVersion.current;
-    requestedExtra.current = extra;
+    lastLoad.current = { mode, extra, completed };
+    revision.current = queueRevision;
     setLoading(true);
+    setError(undefined);
     try {
       // Сначала дождаться отправленных оценок: иначе сервер вернёт только что пройденную карточку
       // ещё раз, со старым состоянием, — и ответ на неё получит «Уже учтено».
       await Promise.allSettled([...pending.current]);
-      const [info, batch] = await Promise.all([getMe(), getQueue(mode, extra)]);
+      const summaryOnly = completed >= ROUND_SIZE && (mode === "reviews" || mode === "all");
+      const [info, batch] = await Promise.all([getMe(), getQueue(mode, { extra, summaryOnly })]);
       if (version !== loadVersion.current) return;
       setStudyLanguage(info.language);
       setMe(info);
-      setQueue(batch.cards);
+      const resumeReviews = initial.current && mode === "fresh" && !batch.cards.length && info.due.review > 0;
+      initial.current = false;
+      if (resumeReviews) {
+        loadVersion.current++;
+        setMode("reviews");
+        return;
+      }
+      const items = roundItems(mode, batch.cards, completed);
+      setQueue(items);
       // Иногда FSRS уже вернул это слово. Штатный повтор заменяет вторую проверку.
-      setHistory((h) => h.map((entry) => entry.step?.kind === "check" && hasRepeat(entry.card, batch.cards)
+      setHistory((h) => h.map((entry) => entry.step?.kind === "check" && hasRepeat(entry.card, items)
         ? { ...entry, step: undefined } : entry));
       setRecall(batch.recall);
-      setError(undefined);
     } catch (err) {
       if (version === loadVersion.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -109,25 +124,19 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
     }
   }, [mode]);
 
-  useEffect(() => {
-    if (!visible) {
-      suspended.current = true;
-      return;
-    }
-    if (!suspended.current) {
-      void load();
-      return;
-    }
-    suspended.current = false;
-    // Освежаем сроки и лимиты, сохраняя итог занятия и возможность отмены.
-    let active = true;
-    getMe().then((info) => {
-      if (!active) return;
-      setStudyLanguage(info.language);
-      setMe(info);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [load, visible]);
+  const resetRound = useCallback(() => {
+    loadVersion.current++;
+    sessionVersion.current++;
+    setLoading(true);
+    setError(undefined);
+    setQueue([]);
+    setDone(0);
+    setAnswers([]);
+    setSessionEnergy(0);
+    setBurst(undefined);
+    setHistory([]);
+    setCorrecting(undefined);
+  }, []);
 
   const changeMode = useCallback((next: QueueMode) => {
     if (next === mode) return;
@@ -139,16 +148,50 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
         // хранилище недоступно — режим просто не запомнится
       }
     }
-    loadVersion.current++;
-    sessionVersion.current++;
+    initial.current = false;
+    resetRound();
     setMode(next);
-    setLoading(true);
-    setQueue([]);
-    setDone(0);
-    setSessionEnergy(0);
-    setBurst(undefined);
-    setHistory([]);
-  }, [mode]);
+  }, [mode, resetRound]);
+
+  const restart = (extra = false) => {
+    resetRound();
+    void load(0, extra);
+  };
+
+  useEffect(() => {
+    if (!visible) {
+      suspended.current = true;
+      return;
+    }
+    // Первый показ или явная смена режима. Не запрашиваем очередь дважды при повторном эффекте.
+    if (lastLoad.current.mode !== mode) {
+      suspended.current = false;
+      daily.current = dailyVisit;
+      void load();
+      return;
+    }
+    if (!suspended.current) return;
+    const fromDaily = daily.current !== dailyVisit;
+    daily.current = dailyVisit;
+    suspended.current = false;
+    if (fromDaily && mode !== "all" && (mode === "hard" || !queue.length)) {
+      changeMode("all");
+      return;
+    }
+    if (revision.current !== queueRevision || (!queue.length && (fromDaily || (!done && !loading && !error)))) {
+      resetRound();
+      void load();
+      return;
+    }
+    // Возвращаемся к тому же заданию, включая уже открытый разбор.
+    let active = true;
+    getMe().then((info) => {
+      if (!active) return;
+      setStudyLanguage(info.language);
+      setMe(info);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [load, visible, dailyVisit, mode, queue.length, done, loading, error, resetRound, changeMode]);
 
   // Картинки текущей и пары следующих карточек — заранее, пока человек вспоминает слово.
   useEffect(() => {
@@ -174,17 +217,20 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
     const nextIsFirstNew = next?.kind === "card" && next.isNew && !next.extra && (current?.kind !== "card" || !current.isNew);
     if (!next || nextIsFirstNew) {
       setQueue([]);
-      if (mode !== "hard") void load();
+      if (mode !== "hard") void load(current?.kind === "card" && current.extra ? 0 : done + 1);
     } else {
       setQueue((q) => q.slice(1));
     }
-  }, [load, mode, queue]);
+  }, [load, mode, queue, done]);
 
   /** Оценка карточки уходит в фоне; её можно отменить. */
   const rate = useCallback((card: Card, value: CardAnswer) => {
     const session = sessionVersion.current;
     const sent = sendAnswer(card, value).then((r) => {
-      if (session === sessionVersion.current) showEnergy(r.energy ?? 0);
+      if (session === sessionVersion.current && (r.result === "ok" || r.result === "practice")) {
+        showEnergy(r.energy ?? 0);
+        if (value !== "drop" && value !== "know" && !(card.isNew && value === "easy")) setAnswers(all => [...all, { card, correct: value !== "again" }]);
+      }
       if (r.result !== "ok") setHistory((h) => h.filter((entry) => entry.sent !== sent));
       if (r.result === "stale") notify(card.needsDecision ? "Карточка уже изменилась" : "Ответ уже учтён");
       if (r.result === "waiting") notify("Слово осталось в очереди.");
@@ -217,11 +263,11 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
         if (result?.result === "stale" || result?.result === "waiting") {
           if (card.extra) return advance();
           setQueue([]);
-          void load();
+          void load(done);
         }
       });
     },
-    [rate, advance, load],
+    [rate, advance, load, done],
   );
 
   /** Ответ на вопрос по ошибкам: счёт темы — в разбор, если он что-то говорит. */
@@ -246,11 +292,12 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
         await wordAction(last.card.word.id, "restore");
         setDone((n) => Math.max(0, n - 1));
         setQueue([]);
-        await load();
+        await load(Math.max(0, done - 1));
         return;
       }
       await undoAnswer(last.card);
       if (session !== sessionVersion.current) return;
+      setAnswers(all => all.filter(entry => entry.card !== last.card));
       showEnergy(-(recorded.energy ?? 0));
       if (last.card.stage === "sentence") setDialogueVersion((v) => v + 1);
       setQueue((q) => [last.card, ...q.filter((c) => c.kind !== "card" || c.cardId !== last.card.cardId)]);
@@ -259,7 +306,7 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
       haptic.done(false);
       notify(err instanceof Error ? err.message : String(err));
     }
-  }, [history, load, showEnergy]);
+  }, [history, load, showEnergy, done]);
 
   const card = queue[0];
   const upcoming = nextRecall(history, done, card?.kind === "card" ? card : undefined, !card && !loading && !error);
@@ -270,9 +317,10 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
     setHistory((h) => h.map((entry) => entry === practice ? { ...entry, step } : entry));
   };
   const session = sessionVersion.current;
-  const typedRated = (card: Card, energy: number) => {
+  const typedRated = (card: Card, energy: number, correct: boolean) => {
     if (session !== sessionVersion.current) return;
     showEnergy(energy);
+    setAnswers(all => [...all, { card, correct }]);
     if (!card.practice) setHistory((h) => [...h, { card, sent: Promise.resolve({ result: "ok" as const, energy }) }].slice(-UNDO_DEPTH));
   };
   const total = done + queue.length;
@@ -359,7 +407,6 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
     </div>
   );
 
-  if (!visible) return null;
 
   if (correcting) return (
     <>
@@ -369,7 +416,7 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
         if (saved) {
           setHistory([]);
           setQueue([]);
-          void load();
+          void load(done);
         }
       }} />
     </>
@@ -393,7 +440,7 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
     </div>
   );
 
-  if (error || (loading && !card) || !card) {
+  if (error || !card) {
     return (
       <div className="screen learn-status">
         {header}
@@ -401,17 +448,14 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
         {damageEffect}
         {error ? (
           <Placeholder header="Не получилось загрузить" description={error}
-            action={<Button onClick={() => void load(requestedExtra.current)}>Попробовать снова</Button>} />
+            action={<Button onClick={() => void load(lastLoad.current.completed, lastLoad.current.extra)}>Попробовать снова</Button>} />
         ) : loading ? (
           <div className="center">
             <Spinner size="l" />
           </div>
         ) : (
           <Done recall={recall} done={done} energy={sessionEnergy} me={me} mode={mode}
-            onSets={onSets} onContinue={() => {
-              if (mode === "hard") setDone(0);
-              void load();
-            }} onMode={changeMode} onExtra={() => void load(true)}
+            answers={answers} onSets={onSets} onContinue={() => restart()} onMode={changeMode} onExtra={() => restart(true)}
             onSettings={onSettings} onBoss={onBoss} onLearning={onLearning} onDaily={onDaily} />
         )}
       </div>
@@ -423,6 +467,8 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
       {header}
       {modes}
       {damageEffect}
+      {done === 0 && total === ROUND_SIZE && (mode === "all" || mode === "reviews") && card.kind === "card" && !card.extra &&
+        <Text className="hint practice-note">Серия из {ROUND_SIZE} заданий · около 5 минут</Text>}
       {mode === "hard" && <Text className="hint practice-note">Ответы не идут в зачёт</Text>}
       {card.kind === "card" && card.extra && <Text className="hint practice-note">Сверх плана · ответы засчитываются</Text>}
       <Progress value={total ? (done / total) * 100 : 0} />
@@ -439,7 +485,7 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
         <DialogueCard
           key={`${card.cardId}-${card.reps}-${dialogueVersion}`}
           card={card}
-          onRated={(energy) => typedRated(card, energy)}
+          onRated={(energy, correct) => typedRated(card, energy, correct)}
           onNext={advance}
           onFallback={() => setQueue((q) => q[0] === card ? [{ ...card, stage: "en_ru" }, ...q.slice(1)] : q)}
         />
@@ -449,7 +495,7 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
           card={card}
           voice={me?.voice}
           // Оценил сервер при проверке — в историю для отмены (запрос уже прошёл).
-          onRated={(energy) => typedRated(card, energy)}
+          onRated={(energy, correct) => typedRated(card, energy, correct)}
           onRateSelf={(a) => void rate(card, a)}
           onNext={advance}
         />
@@ -518,8 +564,9 @@ function CollocationReview({ phrase, translation }: { phrase: string; translatio
  *   Ему нельзя говорить «жди»: ждать нечего, слов нет вовсе. Вместо этого один тап до готового
  *   набора A1.
  */
-function Done({ done, energy, recall, me, mode, onSets, onContinue, onMode, onExtra, onSettings, onBoss, onLearning, onDaily }: {
+function Done({ done, answers, energy, recall, me, mode, onSets, onContinue, onMode, onExtra, onSettings, onBoss, onLearning, onDaily }: {
   done: number;
+  answers: RoundAnswer[];
   energy: number;
   recall?: RecallSummary;
   me?: Me;
@@ -534,17 +581,32 @@ function Done({ done, energy, recall, me, mode, onSets, onContinue, onMode, onEx
   onDaily: () => void;
 }) {
   const starter = me?.starterSet;
+  const { remembered, missed, introduced } = roundWords(answers);
+  const reviewed = remembered.length + missed.length;
+  const results = <>
+    {reviewed > 0 && <span className="result-stat">Вспомнил {remembered.length} из {reviewed}</span>}
+    {introduced.length > 0 && <span className="result-stat">Новых слов · {introduced.length}</span>}
+    {missed.length > 0 && <span className="result-stat">Ещё повторить · {missed.join(", ")}</span>}
+  </>;
+  const details = (remembered.length > 0 || introduced.length > 0) && (
+    <details className="practice-details round-words">
+      <summary>Слова этой серии<IconChevronDown /></summary>
+      {remembered.length > 0 && <span className="result-stat">Вспомнил · {remembered.join(", ")}</span>}
+      {introduced.length > 0 && <span className="result-stat">Новые · {introduced.join(", ")}</span>}
+    </details>
+  );
 
   if (mode === "hard" && done > 0) {
     return (
       <Placeholder
         className="learn-result"
         header="Тренировка завершена"
-        description={`Пройдено без зачёта: ${done}. Расписание повторений сохранено.`}
+        description={<>{results}Пройдено без зачёта · {done}. Расписание сохранено.</>}
         action={
           <div className="actions learn-result-actions">
             <Button size="l" stretched onClick={() => onMode("all")}>К обучению</Button>
             <Button size="l" mode="bezeled" stretched onClick={onContinue}>Ещё круг</Button>
+            {details}
           </div>
         }
       />
@@ -574,7 +636,7 @@ function Done({ done, energy, recall, me, mode, onSets, onContinue, onMode, onEx
   const ready = { all: review + fresh, reviews: review, fresh, hard: 0 }[mode];
   const otherMode = mode === "fresh" && review ? "reviews" : mode === "reviews" && fresh ? "fresh" : undefined;
   const showExtra = !ready && Boolean(notice && extraLabel);
-  const continuation = ready ? { label: "Продолжить занятие", run: onContinue }
+  const continuation = ready ? { label: done && ready >= ROUND_SIZE && mode !== "fresh" ? `Ещё ${ROUND_SIZE} заданий` : "Продолжить занятие", run: onContinue }
     : otherMode && {
       label: otherMode === "reviews" ? `К повторам · ${review}` : `К новым словам · ${fresh}`,
       run: () => onMode(otherMode),
@@ -583,20 +645,22 @@ function Done({ done, energy, recall, me, mode, onSets, onContinue, onMode, onEx
   return (
     <Placeholder
       className="learn-result"
-      header={done ? `Готово! Пройдено карточек: ${done}` : notice ? "Лимит обучения достигнут" : emptyHeader[mode]}
+      header={done ? "Серия завершена" : notice ? "Достигнут лимит" : emptyHeader[mode]}
       description={<>
+        {results}
         {me?.boss && energy > 0 && <span className="result-stat">За занятие +{energy.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ⚡</span>}
         {notice && <span className="result-detail">{notice}</span>}
         {notice && limits && <span className="result-detail">
           {limits.dailyLimit > 0 ? `Сегодня начато ${limits.introduced} из ${limits.dailyLimit} новых слов.` : "Дневной лимит выключен."}
-          <br />В «Учу» занято {limits.active} из {limits.activeLimit} мест.
+          <br />Сейчас в «Учу» · {limits.active}. Лимит · {limits.activeLimit}.
         </span>}
         {mode !== "hard" && me?.nextReview && <span className="result-detail">Следующее повторение {me.nextReview}</span>}
       </>}
       action={
         <div className="actions learn-result-actions">
-          {recall && recall.today > 0 && <RecallResults summary={recall} />}
           {continuation && <Button size="l" stretched onClick={continuation.run}>{continuation.label}</Button>}
+          {details}
+          {recall && recall.today > 0 && <RecallResults summary={recall} />}
           {showExtra && <Button size="l" mode={continuation ? "bezeled" : "filled"} stretched onClick={onExtra}>{extraLabel}</Button>}
           <Button size="l" mode={continuation || showExtra ? "bezeled" : "filled"} stretched onClick={onLearning}>Открыть «Учу»</Button>
           <div className="row result-links">

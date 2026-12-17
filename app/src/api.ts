@@ -192,8 +192,15 @@ export interface DrillProgress {
 /** Режим тренировки: всё, только повторения, только новые, трудные (вне зачёта). */
 export type QueueMode = "all" | "reviews" | "fresh" | "hard";
 
-export const getQueue = (mode: QueueMode = "all", extra = false) =>
-  call<{ cards: QueueItem[]; recall?: RecallSummary }>(`/api/queue?mode=${mode}${extra ? "&extra=1" : ""}`);
+// После изменения слов или режимов нельзя продолжать по старой очереди.
+export let queueRevision = 0;
+function queueChanged<T>(result: T): T {
+  queueRevision++;
+  return result;
+}
+
+export const getQueue = (mode: QueueMode, { extra, summaryOnly }: { extra: boolean; summaryOnly: boolean }) =>
+  call<{ cards: QueueItem[]; recall?: RecallSummary }>(`/api/queue?mode=${mode}${summaryOnly ? "&summary=1" : extra ? "&extra=1" : ""}`);
 export const sendDrillAnswer = (item: DrillItem, correct: boolean) =>
   post<{ progress: DrillProgress | null }>("/api/drill", { category: item.category, correct }).then((r) => r.progress);
 export const sendAnswer = (card: Card, answer: CardAnswer) =>
@@ -242,10 +249,10 @@ export interface CorrectionPreview {
   effects: string[];
 }
 export const correctWord = (id: number, instruction: string, draftId?: string) => post<CorrectionPreview>(`/api/words/${id}/correct`, { instruction, draftId });
-export const applyCorrection = (id: number, draftId: string) => post(`/api/words/${id}/correct/apply`, { draftId });
-export const editWord = (id: number, patch: { translation: string; explanation: string }) => post(`/api/words/${id}/edit`, patch);
-export const wordAction = (id: number, action: WordAction) => post(`/api/words/${id}/${action}`);
-export const takeWord = (id: number, replaceWordId?: number) => post(`/api/words/${id}/learn`, { replaceWordId });
+export const applyCorrection = (id: number, draftId: string) => post(`/api/words/${id}/correct/apply`, { draftId }).then(queueChanged);
+export const editWord = (id: number, patch: { translation: string; explanation: string }) => post(`/api/words/${id}/edit`, patch).then(queueChanged);
+export const wordAction = (id: number, action: WordAction) => post(`/api/words/${id}/${action}`).then(queueChanged);
+export const takeWord = (id: number, replaceWordId?: number) => post(`/api/words/${id}/learn`, { replaceWordId }).then(queueChanged);
 
 export interface Toggle {
   key: string;
@@ -287,7 +294,10 @@ export type SettingChange =
   | { voice: VoiceAccent | "off" };
 
 export const getSettings = () => call<{ settings: Settings }>("/api/settings").then((r) => r.settings);
-export const changeSetting = (change: SettingChange) => post<{ settings: Settings }>("/api/settings", change).then((r) => r.settings);
+export const changeSetting = (change: SettingChange) => post<{ settings: Settings }>("/api/settings", change).then((r) => {
+  if ("mode" in change || "room" in change || "drill" in change || "newPerDay" in change || "activeLearningLimit" in change) queueChanged(r);
+  return r.settings;
+});
 
 /** Картинка и озвучка тоже под подписью — <img>/<audio> так не умеют, поэтому через fetch и blob-ссылку. */
 export async function mediaUrl(path: string): Promise<string | undefined> {
@@ -581,7 +591,7 @@ export const exampleTranslation = (id: number) =>
   post<{ translation: string }>(`/api/words/${id}/example`).then((r) => r.translation);
 
 /** Другая запоминалка (для всей комнаты). */
-export const newMnemonic = (id: number) => post<{ mnemonic: string }>(`/api/words/${id}/mnemonic`).then((r) => r.mnemonic);
+export const newMnemonic = (id: number) => post<{ mnemonic: string }>(`/api/words/${id}/mnemonic`).then(queueChanged).then((r) => r.mnemonic);
 
 /** Готовый набор слов и сколько в нём уже разобрано. */
 export interface WordSetInfo {
@@ -622,4 +632,4 @@ export const getSetTarget = () => call<SetTargetState>("/api/sets/target");
 export const setSetTarget = (roomId: number) => post<SetTargetState>("/api/sets/target", { roomId });
 export const getSetItems = (id: number) => call<{ set: { id: number; title: string }; remaining: number; items: SetItem[] }>(`/api/sets/${id}`);
 export const decideSetItem = (item: SetItem, decision: "learn" | "know" | "drop", undo = false) =>
-  post("/api/sets/decide", { itemId: item.id, decision, undo });
+  post("/api/sets/decide", { itemId: item.id, decision, undo }).then(queueChanged);

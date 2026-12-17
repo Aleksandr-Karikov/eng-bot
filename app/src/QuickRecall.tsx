@@ -1,5 +1,6 @@
 import { Button } from "@telegram-apps/telegram-ui";
-import { useEffect, useRef, useState } from "react";
+import { PageVisible } from "./telegram";
+import { useContext, useEffect, useRef, useState } from "react";
 import { normalizeAnswer } from "../../src/services/normalize-answer";
 import type { RecallMethod } from "../../src/services/recall-methods";
 import type { Card, CardView } from "./api";
@@ -8,18 +9,23 @@ import { useTypeKeyboard } from "./useTypeKeyboard";
 
 /** Считаем только время видимого шага. Промежуточные карточки в замер не входят. */
 function useVisibleTime() {
+  const visible = useContext(PageVisible);
   const total = useRef(0);
   const start = useRef<number>();
   useEffect(() => {
     const visibility = () => {
       const now = performance.now();
       if (start.current !== undefined) total.current += now - start.current;
-      start.current = document.hidden ? undefined : now;
+      start.current = !visible || document.hidden ? undefined : now;
     };
     visibility();
     document.addEventListener("visibilitychange", visibility);
-    return () => document.removeEventListener("visibilitychange", visibility);
-  }, []);
+    return () => {
+      document.removeEventListener("visibilitychange", visibility);
+      if (start.current !== undefined) total.current += performance.now() - start.current;
+      start.current = undefined;
+    };
+  }, [visible]);
   return () => total.current + (start.current === undefined ? 0 : performance.now() - start.current);
 }
 

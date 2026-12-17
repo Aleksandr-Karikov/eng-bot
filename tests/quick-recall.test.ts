@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nextRecall, recallCues, recallHint, scheduleRecall, startRecall } from "../app/src/recallPractice";
+import { roundItems, roundWords } from "../app/src/studyRound";
 import { appQueue } from "../src/app/api";
 import { cards, words } from "../src/db/schema";
 import { ALL_PARTS, cardView } from "../src/services/card-view";
@@ -83,5 +84,28 @@ describe("самопроверка в Mini App", () => {
     card.word.example = "";
     card.word.mnemonic = "";
     expect(recallCues(card, ALL_PARTS)).toEqual(recallCues(card, hidden));
+  });
+});
+
+describe("итог серии в Mini App", () => {
+  it("оставляет место только для оставшихся заданий и сохраняет отдельные подборки целиком", async () => {
+    const { card } = await setup();
+    const items = Array.from({ length: 12 }, (_, i) => ({ ...card, cardId: i, isNew: false }));
+    expect(roundItems("reviews", items, 0)).toEqual(items.slice(0, 10));
+    expect(roundItems("all", items, 7)).toEqual(items.slice(0, 3));
+    expect(roundItems("all", items, 10)).toEqual([]);
+    expect(roundItems("hard", items, 0)).toHaveLength(12);
+    expect(roundItems("fresh", items, 0)).toHaveLength(12);
+    expect(roundItems("all", items.map(c => ({ ...c, extra: true })), 0)).toHaveLength(12);
+  });
+
+  it("учитывает последний ответ на каждую карточку и отделяет знакомство от повторений", async () => {
+    const { card } = await setup();
+    const review = { ...card, cardId: 20, isNew: false, word: { ...card.word, term: "river" } };
+    const other = { ...review, cardId: 21, word: { ...card.word, term: "steep" } };
+    expect(roundWords([
+      { card, correct: true }, { card: review, correct: false },
+      { card: review, correct: true }, { card: other, correct: false },
+    ])).toEqual({ introduced: ["bank"], remembered: ["river"], missed: ["steep"] });
   });
 });

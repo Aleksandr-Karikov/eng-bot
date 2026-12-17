@@ -2,11 +2,11 @@ import { cardAudioPath, playAudio } from "./sound";
 import { AudioButtons } from "./AudioButtons";
 import { useTypeKeyboard } from "./useTypeKeyboard";
 import { Button, Spinner, Text, Textarea, Title } from "@telegram-apps/telegram-ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, checkAnswer, saveMistakes, type Answer, type Card, type CheckResult, type VoiceAccent } from "./api";
 import { useBottomButtons } from "./bottomButtons";
 import { transcription } from "./format";
-import { haptic, notify } from "./telegram";
+import { haptic, notify, PageVisible } from "./telegram";
 import { gapCount, gapSegments } from "./gaps";
 
 function play(card: Card, accent: "uk" | "us") {
@@ -27,7 +27,9 @@ function Marked({ text }: { text: string }) {
  * проверка и оценка — на сервере; разбор остаётся до «Дальше». onRated — карточка оценена (для отмены), onRateSelf —
  * проверить не вышло и человек оценил себя сам.
  */
-export function TypeCard({ card, voice, onRated, onRateSelf, onNext }: { card: Card; voice?: VoiceAccent | null; onRated: (energy: number) => void; onRateSelf: (a: Answer) => void; onNext: () => void }) {
+export function TypeCard({ card, voice, onRated, onRateSelf, onNext }: { card: Card; voice?: VoiceAccent | null; onRated: (energy: number, correct: boolean) => void; onRateSelf: (a: Answer) => void; onNext: () => void }) {
+  const visible = useContext(PageVisible);
+  const played = useRef<Card>();
   const [answer, setAnswer] = useState("");
   // Задание с несколькими пропусками (баг #25): по ответу на каждый, заполнять можно в любом порядке
   // — человек тапает по нужному пропуску, и фокус уходит туда.
@@ -56,8 +58,10 @@ export function TypeCard({ card, voice, onRated, onRateSelf, onNext }: { card: C
     // человек выбирал вариант в настройках, а диктант его игнорировал.
     // Случайный выбор остаётся только запасным — когда озвучка не выбрана вовсе, но диктант
     // без звука невозможен: тогда любой вариант лучше молчания.
-    if (card.stage === "listen") void play(card, voice ?? (Math.random() < 0.5 ? "uk" : "us"));
-  }, [card, voice]);
+    if (!visible || card.stage !== "listen" || played.current === card) return;
+    played.current = card;
+    void play(card, voice ?? (Math.random() < 0.5 ? "uk" : "us"));
+  }, [card, voice, visible]);
 
   const submit = useCallback(
     async (dunno = false) => {
@@ -68,7 +72,7 @@ export function TypeCard({ card, voice, onRated, onRateSelf, onNext }: { card: C
         const r = await checkAnswer(card, answerText, dunno);
         setResult(r);
         haptic.done(Boolean(r.correct));
-        if (!r.unchecked) onRated(r.energy ?? 0);
+        if (!r.unchecked) onRated(r.energy ?? 0, Boolean(r.correct));
       } catch (err) {
         haptic.done(false);
         // Карточка успела измениться или уйти в очередь, пока был открыт диктант.

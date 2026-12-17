@@ -2,7 +2,7 @@ import { cardAudioPath, playAudio, playAudioIfReady } from "./sound";
 import { AudioButtons } from "./AudioButtons";
 import { Button, Text } from "@telegram-apps/telegram-ui";
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useBottomButtons } from "./bottomButtons";
 import { exampleTranslation, pictureUrl, wordPictureUrl, type CardAnswer, type Card, type CardView, type VoiceAccent } from "./api";
 import { transcription } from "./format";
@@ -42,6 +42,7 @@ export function SwipeCard({
   const [exampleRu, setExampleRu] = useState(card.word.exampleTranslation ?? "");
   const [exampleOpen, setExampleOpen] = useState(false);
   const [exampleBusy, setExampleBusy] = useState(false);
+  const [exampleError, setExampleError] = useState(false);
   const deciding = useRef(false);
   const reduceMotion = useReducedMotion();
   const x = useMotionValue(0);
@@ -83,13 +84,15 @@ export function SwipeCard({
     if (exampleOpen) return setExampleOpen(false);
     if (exampleRu) return setExampleOpen(true);
     if (exampleBusy) return;
+    setExampleError(false);
     setExampleBusy(true);
     void exampleTranslation(card.word.id)
       .then((text) => {
+        setExampleError(!text);
         setExampleRu(text);
         setExampleOpen(Boolean(text));
       })
-      .catch(() => {})
+      .catch(() => setExampleError(true))
       .finally(() => setExampleBusy(false));
   }, [card.word.id, exampleOpen, exampleRu, exampleBusy]);
   const again = useCallback(() => void fling("again", -1), [fling]);
@@ -153,25 +156,25 @@ export function SwipeCard({
               </div>
 
               <div className="card-rest">
-                <WordKin word={w} />
-
-                {w.explanation && !(!enRu && view.explanation && w.meaningHint) && <Text className="block">{w.explanation}</Text>}
-
                 {view.example && w.example && (
-                  <div>
-                    <div className="lbl">Пример</div>
-                    <Text className="block example tap-example" onClick={tapExample}>
-                      <i>{w.example}</i>
-                    </Text>
-                    {exampleBusy && <Text className="block example muted">Перевожу…</Text>}
+                  <div className="card-example">
+                    <button className="example tap-example" type="button" onClick={tapExample}
+                      onPointerDown={event => event.stopPropagation()} disabled={exampleBusy} aria-expanded={exampleOpen}>
+                      <i lang="en">{w.example}</i>
+                      <span>{exampleBusy ? "Перевожу…" : exampleOpen ? "Скрыть перевод" : exampleError ? "Повторить запрос" : "Перевести пример"}</span>
+                    </button>
+                    {exampleError && <Text role="alert" className="block example">Не удалось загрузить перевод.</Text>}
                     {exampleOpen && exampleRu && <Text className="block example example-ru">{exampleRu}</Text>}
                   </div>
                 )}
-
-                <WordForms word={w} />
-
-                {view.mnemonic && w.mnemonic && <Fold title="Запоминалка" text={w.mnemonic} />}
-                {view.context && w.context && <Fold title="Где встретилось" text={w.context} italic />}
+                {view.mnemonic && w.mnemonic && <Fold title="Запоминалка">{w.mnemonic}</Fold>}
+                {view.context && w.context && <Fold title="Где встретилось"><i>{w.context}</i></Fold>}
+                {(w.synonyms.length > 0 || w.antonyms.length > 0 || w.forms.length > 0 || (view.explanation && w.explanation)) &&
+                  <Fold title="Подробнее о слове">
+                    {view.explanation && w.explanation && <Text className="block">{w.explanation}</Text>}
+                    <WordKin word={w} />
+                    <WordForms word={w} />
+                  </Fold>}
 
                 {/* Место под картинку — заранее, чтобы при загрузке текст не прыгал. */}
                 {withPicture && <div className="picture">{picture && <img src={picture} alt="" />}</div>}
@@ -246,7 +249,7 @@ function metaLine(w: { partOfSpeech?: string; cefr?: string }, transcriptionText
 type Kin = { term: string; translation: string };
 
 /**
- * Синонимы и антонимы рядом, в общей плашке: они нужны при каждом ответе, поэтому видны всегда.
+ * Синонимы и антонимы рядом, в общей плашке внутри справки.
  * Колонки, а не строки подряд — так две группы читаются как сравнение, а не как ещё один список.
  */
 function WordKin({ word }: { word: { synonyms?: Kin[]; antonyms?: Kin[] } }) {
@@ -315,7 +318,7 @@ function rememberFold(title: string, open: boolean): void {
 }
 
 /** Свёрнутый блок: заголовок в одну строку, содержимое — по тапу. Долгие тексты не растягивают карточку. */
-function Fold({ title, text, italic }: { title: string; text: string; italic?: boolean }) {
+function Fold({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState(() => savedFolds()[title] ?? false);
   const toggle = () => {
     const next = !open;
@@ -324,17 +327,13 @@ function Fold({ title, text, italic }: { title: string; text: string; italic?: b
   };
   return (
     <div className="fold">
-      <button type="button" className="fold-head" aria-expanded={open} onClick={toggle}>
+      <button type="button" className="fold-head" aria-expanded={open} onPointerDown={event => event.stopPropagation()} onClick={toggle}>
         <span>{title}</span>
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className={open ? "fold-icon open" : "fold-icon"}>
           <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
-      {open && (
-        <Text className={italic ? "block small" : "block"}>
-          {italic ? <i>{text}</i> : text}
-        </Text>
-      )}
+      {open && <div className="card-rest">{children}</div>}
     </div>
   );
 }

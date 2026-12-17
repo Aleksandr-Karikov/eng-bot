@@ -1,5 +1,5 @@
 import { Button, Placeholder, Spinner, Text, Textarea, Title } from "@telegram-apps/telegram-ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { AppTranslation, AppTranslationResult } from "../../src/app/translate";
 import type { TranslationDirection } from "../../src/llm/tutor";
 import { answerAppTranslation, ApiError, getAppTranslation, startAppTranslation } from "./api";
@@ -86,7 +86,15 @@ function selectedVocabulary(): VocabularyDraft | undefined {
   if (source && /[a-z]/i.test(text) && text.length <= 120) return { text, context: source.textContent ?? "" };
 }
 
-export function TranslateScreen({ onExit }: { onExit: () => void }) {
+export type TranslationSession = {
+  draft?: { id: string; text: string };
+  pending?: ReturnType<typeof getAppTranslation>;
+};
+
+export function TranslateScreen({ onExit, sessionRef }: {
+  onExit: () => void; sessionRef: MutableRefObject<TranslationSession>;
+}) {
+  const [retry, setRetry] = useState(0);
   const [exercise, setExercise] = useState<AppTranslation | null>();
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState<string>();
@@ -100,38 +108,55 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
     window.scrollTo(0, 0);
   };
   useBackButton(view === "speaking" ? () => show("summary") : onExit, !adding);
-  const pending = useRef(false);
+  const mounted = useRef(false);
+  // При возврате сверяем задание с сервером. Черновик живёт только до смены id.
   useEffect(() => {
+    mounted.current = true;
     let active = true;
-    getAppTranslation().then((response) => {
+    const session = sessionRef.current;
+    // Если ушли прямо во время проверки, дождаться её до запроса текущего шага.
+    const load = async () => {
+      await session.pending?.catch(() => undefined);
       if (!active) return;
-      setExercise(response.exercise);
-      if (response.exercise?.result?.summary) setView("summary");
-    }).catch((err: unknown) => {
+      const { exercise: current } = await getAppTranslation();
+      if (!active) return;
+      if (current && !current.result && current.id === session.draft?.id) setAnswer(session.draft.text);
+      else session.draft = undefined;
+      setExercise(current);
+      if (current?.result?.summary) setView("summary");
+    };
+    void load().catch((err: unknown) => {
       if (active) setError(err instanceof Error ? err.message : "Не получилось открыть перевод.");
     });
-    return () => { active = false; };
-  }, []);
+    return () => { active = false; mounted.current = false; };
+  }, [sessionRef, retry]);
 
   const run = async (request: () => ReturnType<typeof getAppTranslation>) => {
-    if (pending.current) return;
-    pending.current = true;
+    const session = sessionRef.current;
+    if (session.pending) return;
     setBusy(true);
     setError(undefined);
     try {
-      setExercise((await request()).exercise);
+      session.pending = request();
+      const { exercise: current } = await session.pending;
+      session.draft = undefined;
+      if (!mounted.current) return;
+      setExercise(current);
       show("exercise");
       setAnswer("");
       setSaved(undefined);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 410) {
+      const expired = err instanceof ApiError && err.status === 410;
+      if (expired) session.draft = undefined;
+      if (!mounted.current) return;
+      if (expired) {
         setExercise(null);
         show("exercise");
       }
       setError(err instanceof Error ? err.message : "Не получилось продолжить.");
     } finally {
-      pending.current = false;
-      setBusy(false);
+      session.pending = undefined;
+      if (mounted.current) setBusy(false);
     }
   };
   if (adding) return (
@@ -140,7 +165,7 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
   );
   if (exercise === undefined) return error
     ? <Placeholder header="Перевод недоступен" description={error}
-      action={<Button onClick={() => void run(getAppTranslation)}>Попробовать снова</Button>} />
+      action={<Button onClick={() => { setError(undefined); setRetry(value => value + 1); }}>Попробовать снова</Button>} />
     : <div className="center"><Spinner size="l" /></div>;
 
   const start = (direction: TranslationDirection, mode?: "start" | "continue" | "practice") =>
@@ -246,11 +271,17 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
                   {result.review.correct && <IconCheck size={19} />}
                   {result.review.correct ? line ? "Ответ подходит" : "Перевод верный" : "Есть что поправить"}
                 </strong>}
+                {result.levelChange && <div className="level-change" role="status">
+                  {result.levelChange.to > exercise.difficulty
+                    ? "Четыре верных перевода на этом уровне. Усложняю задания"
+                    : "После нескольких ошибок попробуем предложения попроще"}
+                  {" · "}<span>{exercise.difficulty} → {result.levelChange.to}/4</span>
+                </div>}
                 {result.review?.verdict && <Text className="hint">{result.review.verdict}</Text>}
                 <LanguageFixes fixes={result.review?.fixes ?? []} lang={lang} />
                 {result.delayed && <Text className="hint">{result.delayed === "week" ? "Спустя неделю" : "Спустя сутки"} · {result.review?.correct && result.review.usedWord ? "вспомнил сам" : "ещё потренируем"}</Text>}
                 {result.contrast && <Text><b>{result.contrast.title}</b> · {result.contrast.tip}</Text>}
-                {result.reference !== result.answer && <div className="practice-example">
+                {result.reference !== result.answer && !(line && result.review?.usedWord) && <div className="practice-example">
                   <span className="practice-caption">{line ? "Здесь пригодится" : "Один из вариантов"}</span>
                   <Text lang={lang} data-vocabulary-source={lang === "en" ? "" : undefined}>{result.reference}</Text>
                 </div>}
@@ -271,12 +302,14 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
                 )}
                 {Boolean(result.rememberedMistakes) && <Text className="hint">Вернёмся к ошибке в новом примере.</Text>}
               </section>
-              <div className="actions">
+              <div className="next-translation">
                 {saved && <Text className="hint" role="status">«{saved}» добавлено в личный словарь.</Text>}
                 <Button size="l" stretched loading={busy} disabled={busy}
                   onClick={() => summary ? show("summary") : start(exercise.direction, lesson ? "continue" : undefined)}>
                   {summary ? "К итогам" : lesson ? "Дальше" : "Следующее предложение"}
                 </Button>
+              </div>
+              <div className="actions">
                 <Button size="m" mode="plain" stretched disabled={busy}
                   title="Можно выделить слово или фразу в английском тексте"
                   onPointerDown={() => { selectionAtPress.current = selectedVocabulary(); }}
@@ -294,7 +327,10 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
               if (answer.trim()) void run(() => answerAppTranslation(exercise.id, answer.trim()));
             }}>
               <Textarea aria-label={line ? "Твоя реплика" : "Твой перевод"} lang={lang} placeholder={line ? "Напиши ответ" : "Напиши свой перевод"}
-                value={answer} readOnly={busy} maxLength={600} onChange={(event) => setAnswer(event.target.value)} />
+                value={answer} readOnly={busy} maxLength={600} onChange={(event) => {
+                  sessionRef.current.draft = { id: exercise.id, text: event.target.value };
+                  setAnswer(event.target.value);
+                }} />
               <Button size="l" stretched type="submit" loading={busy} disabled={busy || !answer.trim()}>{line ? "Проверить ответ" : "Проверить перевод"}</Button>
               <Button size="m" type="button" mode="plain" disabled={busy}
                 onClick={() => void run(() => answerAppTranslation(exercise.id, "", true))}>{line ? "Показать выражение" : "Показать вариант"}</Button>

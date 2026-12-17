@@ -1,5 +1,8 @@
 import { backButton, hapticFeedback, popup } from "@telegram-apps/sdk-react";
-import { useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
+
+/** Скрытая карточка сохраняет ввод, но уступает кнопки Telegram активному разделу. */
+export const PageVisible = createContext(true);
 
 /** Вне Telegram (в браузере) части SDK нет — тогда просто молчим. */
 function safe(fn: () => void): void {
@@ -18,8 +21,9 @@ export const haptic = {
 
 /** Нативная кнопка «Назад» в шапке Telegram, пока экран открыт. */
 export function useBackButton(onBack: () => void, enabled = true): void {
+  const visible = useContext(PageVisible);
   useEffect(() => {
-    if (!enabled) return;
+    if (!visible || !enabled) return;
     let off: (() => void) | undefined;
     safe(() => {
       backButton.mount();
@@ -30,7 +34,7 @@ export function useBackButton(onBack: () => void, enabled = true): void {
       off?.();
       safe(() => backButton.hide());
     };
-  }, [onBack, enabled]);
+  }, [onBack, enabled, visible]);
 }
 
 /** Подтверждение опасного действия: нативное окно Telegram, вне его — обычный confirm. */

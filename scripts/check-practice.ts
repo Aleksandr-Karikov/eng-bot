@@ -5,11 +5,13 @@ import { mock } from "node:test";
 import { sign } from "@telegram-apps/init-data-node";
 import puppeteer from "puppeteer-core";
 import { startAppServer } from "../src/app/server";
+import { cards } from "../src/db/schema";
 import { createRoom } from "../src/services/rooms";
 import { updateUser } from "../src/services/users";
 import { saveWord } from "../src/services/words";
 import { botHarness } from "../tests/bot-harness";
-import { makeUser, T0 } from "../tests/helpers";
+import { newCard, review } from "../src/srs/srs";
+import { at, DAY, makeUser, T0 } from "../tests/helpers";
 
 const { db, deps } = botHarness();
 const user = await updateUser(db, (await makeUser(db, 100)).id, {
@@ -48,6 +50,10 @@ try {
     await button.click();
     await button.dispose();
   };
+  const menu = async (label: string) => {
+    await page.click('[aria-label="Меню"]');
+    await click(label);
+  };
   await page.setViewport({ width: 320, height: 690 });
   await page.goto(origin + "/app/");
   await page.waitForSelector(".card-spoiler", { visible: true });
@@ -65,9 +71,70 @@ try {
   await page.click('[aria-label="Отменить последний ответ"]');
   await page.waitForSelector(".card-spoiler", { visible: true });
 
+  // Возврат через меню сохраняет режим, счётчик и уже показанный ответ.
+  for (const term of ["shortage", "inhibit", "affair", "before", "after", "find", "keep", "tell", "wish", "see", "make"]) {
+    await saveWord(db, { roomId: room.id, addedBy: user.id, now: T0,
+      draft: { term, translation: "пример", example: "An example.", explanation: "Пояснение." } });
+  }
+  const old = review(newCard(at(-45 * DAY)).fsrs, "easy", at(-45 * DAY));
+  await db.update(cards).set({ ...old, due: T0 });
+  await page.evaluate(() => localStorage.setItem("wordboss-mode", "fresh"));
+  await page.reload();
+  await page.waitForSelector(".card-spoiler", { visible: true });
+  assert.equal(await page.$eval(".top-count", el => el.textContent), "0 / 10");
+  await click("Без зачёта");
+  await click("Показать ответ");
+  await click("Забыл");
+  await page.waitForFunction(() => document.querySelector(".top-count")?.textContent === "1 / 12");
+  await click("Показать ответ");
+  const question = await page.$eval(".term", el => el.textContent);
+  await menu("Перевод");
+  await menu("Карточки");
+  assert.equal(await page.$eval(".term", el => el.textContent), question);
+  assert.equal(await page.$eval(".top-count", el => el.textContent), "1 / 12");
+  await page.waitForSelector(".card-reveal-content", { visible: true });
+  await menu("Задания на день");
+  await click("К заданию");
+  await page.waitForSelector(".card-spoiler", { visible: true });
+  for (let n = 0; n < 10; n++) {
+    await click("Показать ответ");
+    await click(n === 0 ? "Забыл" : "Помню");
+    if (n === 0) await click("Дальше");
+    if (n === 2) {
+      await click("Сверить");
+      await menu("Прогресс");
+      await menu("Карточки");
+      await page.waitForSelector(".quick-recall", { visible: true });
+      await click("Дальше");
+    }
+  }
+  await page.waitForSelector(".learn-result");
+  assert.match(await page.$eval(".learn-result", el => el.textContent), /Вспомнил 9 из 10/);
+  await page.click(".round-words summary");
+  await page.waitForSelector(".round-words .result-stat", { visible: true });
+  await page.click('[aria-label="Отменить последний ответ"]');
+  await page.waitForSelector(".card-spoiler", { visible: true });
+  assert.equal(await page.$eval(".top-count", el => el.textContent), "9 / 10");
+  await click("Показать ответ");
+  await click("Помню");
+  await click("Продолжить занятие");
+  await page.waitForSelector(".card-spoiler", { visible: true });
+  assert.equal(await page.$eval(".top-count", el => el.textContent), "0 / 2");
+
   await page.goto(origin + "/app/?tab=translate");
   await click("Заниматься 10 минут");
+  const draft = "I'm looking for a gift.";
+  await page.waitForSelector(".translate-screen textarea");
+  await page.type(".translate-screen textarea", draft);
+  await menu("Прогресс");
+  await menu("Перевод");
+  await page.waitForSelector(".translate-screen textarea");
+  assert.equal(await page.$eval(".translate-screen textarea", el => el.value), draft);
   for (let i = 0; i < 8; i++) {
+    if (i === 1) {
+      await page.waitForSelector(".translate-screen textarea");
+      assert.equal(await page.$eval(".translate-screen textarea", el => el.value), "");
+    }
     await click(i === 0 ? "Показать выражение" : "Показать вариант");
     await click(i === 7 ? "К итогам" : "Дальше");
   }

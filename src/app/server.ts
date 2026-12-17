@@ -109,7 +109,8 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
     c.header("Cache-Control", "no-store");
     const mode = QUEUE_MODES.find((m) => m === c.req.query("mode")) ?? "all";
     const user = c.get("user");
-    const cards = await appQueue(deps, user, mode, c.req.query("extra") === "1");
+    // Для итога короткой серии не забираем следующий вопрос по ошибкам из очереди.
+    const cards = c.req.query("summary") === "1" ? [] : await appQueue(deps, user, mode, c.req.query("extra") === "1");
     const recall = !cards.length && mode !== "hard" ? await recallSummary(deps.db, user, deps.now()) : undefined;
     return c.json({ ok: true, cards, recall });
   });

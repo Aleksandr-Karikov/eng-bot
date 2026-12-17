@@ -11,11 +11,11 @@ import { Sets } from "./Sets";
 import { SettingsScreen } from "./Settings";
 import { Words } from "./Words";
 import { WordGuessScreen } from "./WordGuess";
-import { TranslateScreen } from "./Translate";
+import { TranslateScreen, type TranslationSession } from "./Translate";
 import { DailyTasksScreen } from "./DailyTasks";
 import { Assessment } from "./Assessment";
 import { IconAssessment, IconBook, IconBox, IconChart, IconChat, IconClose, IconEye, IconGrammar, IconMenu, IconSettings, IconShield, IconTasks, IconTranslate } from "./icons";
-import { haptic } from "./telegram";
+import { haptic, PageVisible } from "./telegram";
 
 type Page = "learn" | "words" | "learning" | "settings" | "progress" | "sets" | "boss" | "grammar" | "word-guess" | "translate" | "daily-tasks" | "assessment";
 
@@ -33,13 +33,15 @@ function startPage(): Page {
 export function App() {
   const [page, setPage] = useState<Page>(startPage);
   const [limitsBack, setLimitsBack] = useState<"learn" | "learning">();
-  const [keepResult, setKeepResult] = useState(false);
+  const [visitedCards, setVisitedCards] = useState(false);
+  const translationRef = useRef<TranslationSession>({});
+  const [dailyVisit, setDailyVisit] = useState(0);
   const [backToTasks, setBackToTasks] = useState(false);
   /** Набор, который надо открыть сразу: заполняет пустой `/learn`, когда у человека нет слов. */
   const [startSetId, setStartSetId] = useState<number>();
-  const open = useCallback((next: Page, returnFromLimits?: "learn" | "learning", returnToResult = false) => {
+  const open = useCallback((next: Page, returnFromLimits?: "learn" | "learning") => {
     haptic.select();
-    if (page === "learn") setKeepResult(returnToResult);
+    if (page === "learn") setVisitedCards(true);
     setLimitsBack(returnFromLimits);
     setPage(next);
   }, [page]);
@@ -107,15 +109,19 @@ export function App() {
   return (
     <div className="app-shell">
       {page !== "learn" && <div className="floating-menu">{menu}</div>}
-      {(page === "learn" || keepResult) && <Learn
-        visible={page === "learn"}
-        onSets={openSets}
-        onSettings={() => open("settings", "learn", true)}
-        onBoss={() => open("boss", undefined, true)}
-        onLearning={() => open("learning", undefined, true)}
-        onDaily={() => open("daily-tasks", undefined, true)}
-        corner={page === "learn" ? menu : null}
-      />}
+      {(page === "learn" || visitedCards) && <PageVisible.Provider value={page === "learn"}>
+        <div className="learn-page" hidden={page !== "learn"}>
+          <Learn dailyVisit={dailyVisit}
+            visible={page === "learn"}
+            onSets={openSets}
+            onSettings={() => open("settings", "learn")}
+            onBoss={() => open("boss")}
+            onLearning={() => open("learning")}
+            onDaily={() => open("daily-tasks")}
+            corner={page === "learn" ? menu : null}
+          />
+        </div>
+      </PageVisible.Provider>}
       {(page === "words" || page === "learning") && <Words initialFilter={page === "learning" ? "learning" : "all"}
         onExit={back} onSets={() => openSets()} onSettings={() => open("settings", "learning")} />}
       {page === "settings" && <SettingsScreen limitsFirst={limitsBack !== undefined} onExit={() => setPage(limitsBack ?? "learn")} />}
@@ -124,9 +130,10 @@ export function App() {
       {page === "boss" && <BossScreen onExit={back} />}
       {page === "grammar" && <Grammar onExit={back} />}
       {page === "word-guess" && <WordGuessScreen onExit={back} />}
-      {page === "translate" && <TranslateScreen onExit={back} />}
+      {page === "translate" && <TranslateScreen sessionRef={translationRef} onExit={back} />}
       <Assessment visible={page === "assessment"} onExit={back} />
       {page === "daily-tasks" && <DailyTasksScreen onExit={back} onOpen={(task) => {
+        if (task === "cards") setDailyVisit(value => value + 1);
         setBackToTasks(task !== "cards");
         open(task === "cards" ? "learn" : task === "explain" ? "word-guess" : task);
       }} />}

@@ -61,6 +61,8 @@ describe("личные рекорды на повторении", () => {
     const post = (path: string, body: object) => app.request(path, { method: "POST", headers, body: JSON.stringify(body) });
     const queue = "/api/queue?mode=reviews";
     expect((await get("/api/queue?mode=hard")).cards[0]).not.toHaveProperty("challenge");
+    // Итог короткой серии показывает рекорды, даже если на сегодня остались повторения.
+    expect(await get(queue + "&summary=1")).toMatchObject({ cards: [], recall: { today: 0 } });
     const [{ challenge, reps }] = (await get(queue)).cards;
     expect(challenge).toEqual({ days: 12, previous: 4 });
     const body = { cardId: card.id, reps, answer: "good" };

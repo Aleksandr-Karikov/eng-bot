@@ -74,13 +74,16 @@ export function ProgressScreen({ onExit }: { onExit: () => void }) {
 }
 
 function SkillMap({ profile }: { profile: NonNullable<Progress["skills"]> }) {
-  const { week, levels, skills, errors } = profile;
+  const { week, levels, skills, errors, dialogues } = profile;
   const known = levels.reduce((n, row) => n + row.count, 0);
   const focus = errors.find(row => row.remaining > 0 && row.category.toLowerCase() !== "другое");
   const hasDetails = known > 0 || skills.length > 0 || errors.length > 0 || week.checked > 0;
   return (
     <section className="practice-skills" aria-label="Мои навыки">
       <strong>Мои навыки</strong>
+      {dialogues?.total > 0 && <div className="skill-row">
+        <span>Удачные ответы в диалогах</span><b>{dialogues.correct} из {dialogues.total}</b>
+      </div>}
       {week.checked > 0 ? <div className="skill-block">
         <div className="skill-row"><span>Вспомнил через неделю</span><b>{week.hits} из {week.checked}</b></div>
         <progress value={week.hits} max={week.checked} aria-label="Вспомнил через неделю без подсказки" />
@@ -96,6 +99,7 @@ function SkillMap({ profile }: { profile: NonNullable<Progress["skills"]> }) {
             <b>{row.count}</b><span>{["Узнаю", "Вспоминаю", "В задании", "В диалоге"][i]}</span>
           </div>)}
         </div>
+        <span className="practice-caption">«В диалоге» — слова из словаря, которые ты сам использовал в ответе.</span>
       </>}
       {focus && <div className="skill-focus">
         <span className="practice-caption">Стоит повторить</span>

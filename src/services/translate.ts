@@ -35,17 +35,21 @@ export async function translationPace(db: Db, userId: number, direction: Transla
   const difficulty = adjust(last, history);
   // Бот может заранее готовить задание, только если ответ не изменит сложность.
   const recent = difficulty === last ? history.slice(0, 4) : [];
-  const canChange = [true, false].some(correct => adjust(difficulty, [correct, ...recent]) !== difficulty);
-  return { difficulty, canChange };
+  const afterCorrect = adjust(difficulty, [true, ...recent]);
+  const afterMistake = adjust(difficulty, [false, ...recent]);
+  return { difficulty, afterCorrect, afterMistake, canChange: afterCorrect !== difficulty || afterMistake !== difficulty };
 }
 
 export async function recordTranslationAttempt(db: Db, userId: number, correct: boolean, now: Date,
-  direction?: TranslationDirection, difficulty?: TranslationDifficulty): Promise<void> {
+  direction?: TranslationDirection, difficulty?: TranslationDifficulty) {
   // За время открытого задания ученик мог перейти на другую ступень в чате или Mini App.
-  const current = direction && difficulty && (await translationPace(db, userId, direction)).difficulty;
+  const pace = direction && difficulty ? await translationPace(db, userId, direction) : undefined;
   await db.insert(translationAttempts).values({
-    userId, correct, reviewedAt: now, direction, difficulty: current === difficulty ? difficulty : null,
+    userId, correct, reviewedAt: now, direction, difficulty: pace?.difficulty === difficulty ? difficulty : null,
   });
+  if (!pace || pace.difficulty !== difficulty) return;
+  const to = correct ? pace.afterCorrect : pace.afterMistake;
+  if (to !== difficulty) return { to };
 }
 
 export interface TranslationMaterial extends TranslationInput {

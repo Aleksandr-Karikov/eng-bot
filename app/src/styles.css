@@ -98,7 +98,8 @@ body {
 .screen.preview, .screen.learn-status { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 .learn-result { width: 100%; max-width: 440px; padding-inline: 12px; box-sizing: border-box; align-self: center; }
 .learn-result-actions { width: 100%; }
-.result-stat { display: block; margin-bottom: 4px; color: var(--tg-theme-text-color, #1a1a1a); }
+.result-stat { overflow-wrap: anywhere; display: block; margin-bottom: 4px; color: var(--tg-theme-text-color, #1a1a1a); }
+.round-words { text-align: left; font-size: 15px; line-height: 1.4; }
 .result-detail { display: block; margin-block: 4px; }
 .result-links { flex-wrap: wrap; gap: 0 8px; }
 
@@ -489,18 +490,33 @@ body {
 .small { font-size: 14px; line-height: 1.45; }
 .pre { white-space: pre-line; }
 .example { font-size: 14px; line-height: 1.45; margin-top: 3px; }
-/* Пример: тап по предложению показывает перевод, пунктир говорит, что по нему можно нажать. */
-.example.tap-example { text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+/* Тап по примеру или подписи открывает перевод. */
+.example.tap-example {
+  display: grid;
+  gap: 6px;
+  min-height: 44px;
+  width: 100%;
+  border: none;
+  padding: 0;
+  background: none;
+  text-align: left;
+  font-family: inherit;
+  font-size: 16px;
+  color: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.tap-example span { font-size: 14px; font-weight: 600; color: var(--tg-theme-link-color, #1974c1); }
 .example.muted { color: var(--tg-theme-hint-color, #9aa0aa); }
 /* Перевод примера — не курсив и приглушённый: его не спутать с самим предложением. */
-.example.example-ru { display: block; font-style: normal; font-size: 13px; line-height: 1.4; color: var(--tg-theme-subtitle-text-color, #6b7785); }
+.example.example-ru { display: block; font-style: normal; font-size: 15px; line-height: 1.4; color: color-mix(in srgb, var(--tg-theme-text-color, #1a1a1a) 72%, var(--tg-theme-hint-color, #66707c)); }
 
 /* Формы — чипами в строку: одна-две штуки не должны занимать абзац. */
 .forms { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chip { padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 600; background: var(--tg-theme-secondary-bg-color, #eef2f7); color: var(--tg-theme-text-color, #3d4a5c); }
 
 /* Свёрнутый блок: до раскрытия — одна строка, поэтому карточка не растягивается. */
-.fold { padding-top: 10px; border-top: 1px solid var(--tg-theme-section-separator-color, #ebedf0); }
+.fold { padding-top: 10px; border-top: 1px solid var(--tg-theme-section-separator-color, #8795a52f); }
 .fold-head { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 4px 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--tg-theme-link-color, #2481cc); cursor: pointer; }
 /* Тап-цель не меньше 44 px — иначе по заголовку трудно попасть. */
 .fold-head { min-height: 44px; }
@@ -953,7 +969,8 @@ body {
   display: flex;
   flex-direction: column;
 }
-.app-shell > .screen, .app-shell > .center { min-height: 0; flex: 1; }
+.learn-page:not([hidden]) { display: flex; flex-direction: column; flex: 1; }
+.learn-page > .screen, .app-shell > .screen, .app-shell > .center { min-height: 0; flex: 1; }
 .floating-menu {
   position: fixed;
   top: max(8px, env(safe-area-inset-top));
@@ -1199,6 +1216,16 @@ body {
   gap: 8px;
 }
 .translate-screen .word-guess-turn { gap: 12px; }
+.translate-screen .word-guess-feedback > .hint { color: color-mix(in srgb, var(--tg-theme-hint-color, #66707c) 32%, var(--tg-theme-text-color, #1a1a1a)); }
+.translate-screen .next-translation {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--tg-theme-secondary-bg-color, #f1f1f4);
+  padding-block: 8px max(8px, env(safe-area-inset-bottom));
+}
+.level-change span { white-space: nowrap; }
+.level-change { font-size: 15px; line-height: 1.4; color: var(--practice-accent); }
 .translate-screen form > :first-child { border-radius: 16px; overflow: hidden; }
 .practice-verdict { display: flex; align-items: center; gap: 6px; }
 .practice-verdict svg, .lesson-outcome svg { color: var(--practice-accent); }
