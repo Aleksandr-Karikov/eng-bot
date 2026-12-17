@@ -6,7 +6,7 @@ import { CorrectionForm } from "./CorrectionForm";
 import { cardAudioPath, preloadAudio } from "./sound";
 import { setStudyLanguage, studyLanguage } from "./language";
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { Button, Chip, Placeholder, Progress, Spinner, Text } from "@telegram-apps/telegram-ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { addWord, ApiError, getMe, getQueue, pictureUrl, prepareWord, finishRecall, sendAnswer, sendDrillAnswer, undoAnswer, wordAction, type CardAnswer, type Card, type DrillItem, type Me, type QueueItem, type QueueMode } from "./api";
@@ -15,7 +15,7 @@ import { TypeCard } from "./TypeCard";
 import { DialogueCard } from "./DialogueCard";
 import { LessonButton } from "./LessonButton";
 import { SwipeCard } from "./SwipeCard";
-import { IconChevronDown, IconChevronUp, IconPencil, IconUndo } from "./icons";
+import { IconChevronDown, IconChevronUp, IconPencil, IconUndo, IconBolt } from "./icons";
 import { haptic, notify } from "./telegram";
 
 const MODES: Array<{ id: QueueMode; label: string }> = [
@@ -61,14 +61,14 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
   const [done, setDone] = useState(0);
   const [sessionEnergy, setSessionEnergy] = useState(0);
   const [dialogueVersion, setDialogueVersion] = useState(0);
-  const [energyBursts, setEnergyBursts] = useState<Array<{ id: number; energy: number }>>([]);
+  const [burst, setBurst] = useState<{ id: number; energy: number }>();
   const damageSequence = useRef(0);
   const reducedMotion = useReducedMotion();
   const showEnergy = useCallback((energy: number) => {
     if (energy === 0) return;
     setSessionEnergy((total) => total + energy);
     const id = ++damageSequence.current;
-    setEnergyBursts((bursts) => [...bursts, { id, energy }].slice(-6));
+    setBurst({ id, energy });
   }, []);
   /** Шапка с режимами свёрнута — на карточку уходит больше места. */
   const [headerFolded, setHeaderFolded] = useState(savedFolded);
@@ -146,7 +146,7 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
     setQueue([]);
     setDone(0);
     setSessionEnergy(0);
-    setEnergyBursts([]);
+    setBurst(undefined);
     setHistory([]);
   }, [mode]);
 
@@ -328,20 +328,19 @@ export function Learn({ visible, corner, onSets, onSettings, onBoss, onLearning,
 
   const damageEffect = me?.boss ? (
     <div className="damage-bursts" role="status" aria-live="polite" aria-atomic="false">
-      <AnimatePresence>
-        {energyBursts.map(({ id, energy }) => (
-          <motion.div
-            key={id}
-            className={`damage-burst${energy < 0 ? " damage-burst-undo" : ""}`}
-            initial={{ opacity: 0, scale: reducedMotion ? 1 : 0.65, y: reducedMotion ? 0 : 24 }}
-            animate={{ opacity: [0, 1, 1, 0], scale: reducedMotion ? 1 : [0.65, 1.18, 1, 1], y: reducedMotion ? 0 : [24, 0, -18, -70], x: reducedMotion ? 0 : ((id % 3) - 1) * 22 }}
-            transition={{ duration: 1.5, times: [0, 0.15, 0.65, 1] }}
-            onAnimationComplete={() => setEnergyBursts((bursts) => bursts.filter((b) => b.id !== id))}
-          >
-            {energy > 0 ? "+" : ""}{energy} <small>⚡</small>
-          </motion.div>
-        ))}
-      </AnimatePresence>
+      {burst && (
+        <motion.div
+          key={burst.id}
+          className={`damage-burst${burst.energy < 0 ? " damage-burst-undo" : ""}`}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: [0, 1, 1, 0], y: reducedMotion ? 0 : [6, 0, 0, -8] }}
+          transition={{ duration: 1.15, times: [0, 0.12, 0.75, 1] }}
+          onAnimationComplete={() => setBurst(current => current?.id === burst.id ? undefined : current)}
+        >
+          {burst.energy > 0 ? <IconBolt size={16} /> : <IconUndo size={16} />}
+          {burst.energy > 0 ? "+" : ""}{burst.energy.toLocaleString("ru-RU")}
+        </motion.div>
+      )}
     </div>
   ) : null;
 

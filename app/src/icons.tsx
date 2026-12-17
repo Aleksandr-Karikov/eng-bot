@@ -212,3 +212,14 @@ export function UsefulDot({ level, className }: { level: number | null | undefin
   const label = `Полезность: ${level} из 3`;
   return <span className={`useful-dot u${level}${className ? ` ${className}` : ""}`} title={label} role="img" aria-label={label} />;
 }
+
+export const IconMic = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="9" y="2" width="6" height="13" rx="3" />
+    <path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3" />
+  </Svg>
+);
+
+export const IconBolt = (p: IconProps) => (
+  <Svg {...p}><path d="M14 2 4 14h7l-1 8 10-12h-7z" fill="currentColor" /></Svg>
+);

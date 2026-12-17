@@ -1,8 +1,8 @@
 import { cardAudioPath, playAudio, playAudioIfReady } from "./sound";
 import { AudioButtons } from "./AudioButtons";
 import { Button, Text } from "@telegram-apps/telegram-ui";
-import { animate, motion, useMotionValue, useTransform } from "motion/react";
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useBottomButtons } from "./bottomButtons";
 import { exampleTranslation, pictureUrl, wordPictureUrl, type CardAnswer, type Card, type CardView, type VoiceAccent } from "./api";
 import { transcription } from "./format";
@@ -43,6 +43,7 @@ export function SwipeCard({
   const [exampleOpen, setExampleOpen] = useState(false);
   const [exampleBusy, setExampleBusy] = useState(false);
   const deciding = useRef(false);
+  const reduceMotion = useReducedMotion();
   const x = useMotionValue(0);
   const rotate = useTransform(x, [-200, 200], [-12, 12]);
   const knowOpacity = useTransform(x, [20, SWIPE_PX], [0, 1]);
@@ -67,23 +68,17 @@ export function SwipeCard({
     };
   }, [withPicture, card.cardId, w.id, preview]);
 
-  const decide = useCallback(async (answer: CardAnswer) => {
+  const fling = useCallback(async (answer: CardAnswer, direction: number) => {
     if (deciding.current) return;
     deciding.current = true;
     try {
+      if (!needsDecision && !reduceMotion) await animate(x, direction * 600, { duration: 0.18 });
       await onAnswer(answer);
     } finally {
       deciding.current = false;
     }
-  }, [onAnswer]);
-  const fling = useCallback(
-    (answer: CardAnswer, direction: number) => {
-      if (needsDecision) void decide(answer);
-      else void animate(x, direction * 600, { duration: 0.2 }).then(() => void onAnswer(answer));
-    },
-    [decide, needsDecision, x, onAnswer],
-  );
-  const good = useCallback(() => fling(needsDecision ? "know" : "good", 1), [fling, needsDecision]);
+  }, [needsDecision, reduceMotion, x, onAnswer]);
+  const good = useCallback(() => void fling(needsDecision ? "know" : "good", 1), [fling, needsDecision]);
   const tapExample = useCallback(() => {
     if (exampleOpen) return setExampleOpen(false);
     if (exampleRu) return setExampleOpen(true);
@@ -97,28 +92,17 @@ export function SwipeCard({
       .catch(() => {})
       .finally(() => setExampleBusy(false));
   }, [card.word.id, exampleOpen, exampleRu, exampleBusy]);
-  const again = useCallback(() => fling("again", -1), [fling]);
+  const again = useCallback(() => void fling("again", -1), [fling]);
   // При раскрытии озвучиваем слово один раз, даже если по карточке тапнули несколько раз.
   const revealed = useRef(false);
-  const spoiler = useRef<HTMLButtonElement>(null);
-  const reveal = useCallback((point?: { clientX: number; clientY: number }) => {
+  const reveal = useCallback(() => {
     if (revealed.current) return;
     revealed.current = true;
-    if (point && spoiler.current) {
-      const { left, top, width, height } = spoiler.current.getBoundingClientRect();
-      const originX = Math.max(0, Math.min(width, point.clientX - left));
-      const originY = Math.max(0, Math.min(height, point.clientY - top));
-      spoiler.current.style.transformOrigin = `${originX}px ${originY}px`;
-    }
     setFlipped(true);
     // Успело загрузиться — играем сразу (iOS разрешает play() только в самом нажатии).
     // Не успело — молчим: кнопки озвучки ниже есть всегда, и звук не заиграет сам второй раз.
     if (withVoice && voice) playAudioIfReady(audioOf(card, voice, preview));
   }, [card, voice, withVoice, preview]);
-  const revealOnClick = (event: MouseEvent) => {
-    event.stopPropagation();
-    reveal(event.detail > 0 ? event : undefined);
-  };
   const canRate = flipped && !preview;
   const native = useBottomButtons(
     canRate ? { text: positiveLabel, onClick: good } : undefined,
@@ -136,7 +120,7 @@ export function SwipeCard({
         {negativeLabel.toUpperCase()}
       </motion.div>
       <motion.div
-        className="card"
+        className={flipped ? "card study-card" : "card study-card concealed"}
         style={{ x, rotate }}
         drag={flipped && !preview ? "x" : false}
         dragConstraints={{ left: 0, right: 0 }}
@@ -146,22 +130,23 @@ export function SwipeCard({
           else if (info.offset.x < -SWIPE_PX) again();
           else reveal();
         }}
-        onClick={flipped ? undefined : revealOnClick}
+        onClick={flipped ? undefined : reveal}
       >
         {/* Полезность — мелким чипом в углу: при заучивании она почти не нужна и не должна спорить со словом. */}
         {/* Штампы «ПОМНЮ/ЗАБЫЛ» живут вне карточки: внутри они занимали её место. */}
         {w.usefulness ? <UsefulDot level={w.usefulness} className="useful-chip" /> : null}
         <div className="card-body">
           <div className="card-head">
-            <div className={`term ${sizeOf(question)}`}>{question}</div>
+            {!flipped && <span className="card-prompt">{enRu ? "Вспомни перевод" : "Как по-английски?"}</span>}
+            <div className={`term ${sizeOf(question)}`} lang={enRu ? "en" : "ru"}>{question}</div>
             {/* Транскрипция — только когда вопрос на изучаемом языке. В RU → EN она выдала бы ответ. */}
             <div className="meta">{metaLine(w, enRu && view.transcription ? transcription(w) : "")}</div>
           </div>
 
-          <div className={`card-reveal-zone${flipped ? " is-revealed" : ""}`}>
+          <div className="card-reveal-zone">
             <div className="card-reveal-content" hidden={!flipped}>
               <div className={`card-answer ${sizeOf(answerText)}`}>
-                <div className="answer">{answerText}</div>
+                <div className="answer" lang={enRu ? "ru" : "en"}>{answerText}</div>
                 {!enRu && view.transcription && transcription(w) && (
                   <div className="meta">{transcription(w)}</div>
                 )}
@@ -192,13 +177,18 @@ export function SwipeCard({
                 {withPicture && <div className="picture">{picture && <img src={picture} alt="" />}</div>}
               </div>
             </div>
-            <button ref={spoiler} type="button" className="card-spoiler"
-              onClick={revealOnClick} disabled={flipped} aria-hidden={flipped}>
+            {!flipped && <button type="button" className="card-spoiler" onClick={reveal}>
+              <svg aria-hidden="true" focusable="false" className="card-wave" viewBox="0 0 320 96" fill="none">
+                {Array.from({ length: 13 }, (_, i) => (
+                  <path key={i} d={`M-8 ${26 + i * 4} C85 ${120 - i * 10} 110 ${-56 + i * 12} 184 ${40 + i * 2} S279 ${68 - i * 5} 328 ${22 + i * 4}`}
+                    stroke="currentColor" strokeDasharray="0.2 5" strokeLinecap="round" strokeWidth="1.7" />
+                ))}
+              </svg>
               <span className="card-spoiler-label">
                 <IconEye size={19} />
                 Показать ответ
               </span>
-            </button>
+            </button>}
           </div>
         </div>
       </motion.div>
@@ -208,11 +198,11 @@ export function SwipeCard({
         <div className="row">
           {view.audio && <AudioButtons size="m" onPlay={(accent) => void playAudio(audioOf(card, accent, preview))} />}
           {needsDecision ? (
-            <Button mode="plain" size="m" onClick={() => void decide("drop")}>
+            <Button mode="plain" size="m" onClick={() => void fling("drop", 0)}>
               Не для меня
             </Button>
           ) : card.isNew && !preview && (
-            <Button mode="plain" size="m" onClick={() => fling("easy", 1)}>
+            <Button mode="plain" size="m" onClick={() => void fling("easy", 1)}>
               Уже знаю
             </Button>
           )}

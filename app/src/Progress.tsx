@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { getFriendProgress, getProgress, setProgressSharing, type FriendProgress, type Progress } from "./api";
 import { useBackButton } from "./telegram";
 import { RecallResults } from "./Recall";
+import { IconChevronDown } from "./icons";
 import { LessonButton } from "./LessonButton";
 
 const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -74,37 +75,62 @@ export function ProgressScreen({ onExit }: { onExit: () => void }) {
 
 function SkillMap({ profile }: { profile: NonNullable<Progress["skills"]> }) {
   const { week, levels, skills, errors } = profile;
-  const [open, setOpen] = useState(false);
   const known = levels.reduce((n, row) => n + row.count, 0);
+  const focus = errors.find(row => row.remaining > 0 && row.category.toLowerCase() !== "другое");
+  const hasDetails = known > 0 || skills.length > 0 || errors.length > 0 || week.checked > 0;
   return (
-    <Section header="Мои навыки">
-      <Cell multiline subtitle={week.checked
-        ? `Проверено ${week.checked} из ${week.trained}. ${week.perTen === null ? "Для оценки темпа нужно 10 минут занятий старше недели." : "На 10 минут занятий — " + week.perTen.toLocaleString("ru") + " без подсказки."}`
-        : week.trained ? "В «Переводе» начни тренировку на 10 минут, чтобы проверить знакомые выражения."
-          : "В «Переводе» выбери занятие на 10 минут. Через неделю проверим, что получается сказать самостоятельно."}>
-        {week.checked ? `Спустя неделю без подсказки · ${week.hits} из ${week.checked}` : "Что осталось в памяти"}
-      </Cell>
-      <Cell multiline subtitle={known ? `Самостоятельно в диалоге · ${levels[3].count}` : "Появится после первых ответов на карточки"}>
-        Словарь · {known}
-      </Cell>
-      {errors[0]?.remaining > 0 && <Cell multiline subtitle={errors[0].category}>Чаще всего стоит повторить</Cell>}
-      {(known > 0 || skills.length > 0 || errors.length > 0 || week.checked > 0) && <>
-        <Button size="m" mode="plain" stretched aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "Свернуть" : "Показать карту навыков"}
-        </Button>
-        {open && <>
-          {known > 0 && levels.map(row => <Cell key={row.label} multiline subtitle={row.examples.join(", ")}>
-            {row.label} · {row.count}
-          </Cell>)}
-          {known > 0 && <Cell multiline><Text className="hint">Для каждого слова показан самый сложный способ, которым ты уже отвечал успешно.</Text></Cell>}
-          {errors.length > 0 && <Cell multiline>Ошибки в переводе на английский</Cell>}
-          {errors.map(row => <Cell key={row.category} multiline subtitle={`Отработано ${row.total - row.remaining} из ${row.total} · осталось ${row.remaining}`}>{row.category}</Cell>)}
-          {skills.length > 0 && <Cell multiline subtitle="Верный синоним принимается, но здесь считаю только нужное выражение.">Применил без подсказки</Cell>}
-          {skills.map(row => <Cell key={row.title} after={`${row.hits} из ${row.tries}`} multiline>{row.title}</Cell>)}
-          {week.checked > 0 && <Cell multiline><Text className="hint">Беру первую проверку каждого слова или конструкции спустя 7 дней. Для расчёта на 10 минут учитываю время до отправки ответа в занятиях и мини-уроках старше недели, до 2 минут на задание.</Text></Cell>}
-        </>}
+    <section className="practice-skills" aria-label="Мои навыки">
+      <strong>Мои навыки</strong>
+      {week.checked > 0 ? <div className="skill-block">
+        <div className="skill-row"><span>Вспомнил через неделю</span><b>{week.hits} из {week.checked}</b></div>
+        <progress value={week.hits} max={week.checked} aria-label="Вспомнил через неделю без подсказки" />
+        <span className="practice-caption">Без подсказки · проверено {week.checked} из {week.trained}</span>
+        {week.perTen !== null && <span>На 10 минут занятий · {week.perTen.toLocaleString("ru")} {Number.isInteger(week.perTen) ? plural(week.perTen, "выражение", "выражения", "выражений") : "выражения"}</span>}
+      </div> : <span className="practice-caption">{week.trained
+        ? "В «Переводе» уже можно проверить, что ты помнишь спустя неделю."
+        : "После недели занятий в «Переводе» здесь появятся результаты диалогов без подсказок."}</span>}
+      {known > 0 && <>
+        <span>Словарь · {known}</span>
+        <div className="skill-levels">
+          {levels.map((row, i) => <div key={row.label}>
+            <b>{row.count}</b><span>{["Узнаю", "Вспоминаю", "В задании", "В диалоге"][i]}</span>
+          </div>)}
+        </div>
       </>}
-    </Section>
+      {focus && <div className="skill-focus">
+        <span className="practice-caption">Стоит повторить</span>
+        <span>{focus.category}</span>
+      </div>}
+      {hasDetails && <details className="practice-details">
+        <summary>Карта навыков<IconChevronDown /></summary>
+        {known > 0 && <div className="skill-block">
+          <strong>Словарь · {known}</strong>
+          <span className="practice-caption">У каждого слова показан самый сложный способ, которым ты успешно ответил.</span>
+          {levels.filter(row => row.count).map(row => <div key={row.label}>
+            <div className="skill-row">{row.label}<b>{row.count}</b></div>
+            <span className="practice-caption" lang="en">{row.examples.join(", ")}</span>
+          </div>)}
+        </div>}
+        {errors.length > 0 && <div className="skill-block">
+          <strong>Ошибки в переводе на английский</strong>
+          {errors.map(row => <div key={row.category}>
+            <div>{row.category === "другое" ? "Другие ошибки" : row.category}</div>
+            <span className="practice-caption">Отработано {row.total - row.remaining} из {row.total} · осталось {row.remaining}</span>
+          </div>)}
+        </div>}
+        {skills.length > 0 && <div className="skill-block">
+          <strong>Применил без подсказки</strong>
+          <span className="practice-caption">Верный синоним принимается. Здесь считаются только ответы с нужным выражением.</span>
+          {skills.map(row => <div className="skill-row" key={row.title}>
+            <span lang="en">{row.title}</span><b>{row.hits} из {row.tries}</b>
+          </div>)}
+        </div>}
+        {week.checked > 0 && <div className="skill-block">
+          <strong>Как считается результат</strong>
+          <span className="practice-caption">Беру первую проверку каждого слова или конструкции спустя 7 дней. Для оценки темпа нужны 10 минут тренировок и мини-уроков старше недели. Считаю время до отправки ответа, до 2 минут на задание.</span>
+        </div>}
+      </details>}
+    </section>
   );
 }
 

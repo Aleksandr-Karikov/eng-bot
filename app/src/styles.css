@@ -323,7 +323,7 @@ body {
 }
 
 /* Режимы тренировки */
-.chips.modes { flex-wrap: wrap; padding: 0; margin: 0 -2px; gap: 6px; }
+.chips.modes { flex-wrap: wrap; overflow: visible; padding: 0; margin: 0 -2px; gap: 6px; }
 .chips.modes > * { padding: 4px 9px !important; min-height: 32px; white-space: nowrap; }
 .chips.modes > * * { font-size: 14px !important; }
 @media (max-width: 360px) {
@@ -383,73 +383,76 @@ body {
 .front .meta { text-align: center; }
 .lbl { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--tg-theme-hint-color, #9aa0aa); }
 
-/* Дымка занимает свободное место под вопросом, независимо от длины ответа. */
-.card-body { display: flex; flex: 1; flex-direction: column; gap: 10px; }
-/* Шапка в одну колонку: слово, справка, под ними ответ. В строку слово и перевод не помещались
-   и переносились, поэтому двухколоночную раскладку убрал совсем. */
-.card-head { display: flex; flex-direction: column; gap: 4px; min-height: 62px; }
-.card-answer { position: relative; text-align: left; }
-/* text-align: left обязателен именно здесь: базовое правило .answer центрирует текст,
-   и на родителе его не перебить — оно на самом элементе с текстом. */
-.card-answer .answer { text-align: left; line-height: 1.25; font-weight: 700; letter-spacing: -0.2px; }
-
-.card-reveal-zone { position: relative; flex: 1; min-height: 140px; }
-.card-reveal-content:not([hidden]) { display: grid; gap: 12px; }
-.card-spoiler {
-  --spoiler-ink: var(--tg-theme-text-color, var(--tgui--text_color, #172234));
-  --spoiler-accent: var(--tg-theme-button-color, var(--tgui--button_color, #2481cc));
-  --spoiler-surface: var(--tg-theme-bg-color, var(--tgui--bg_color, #fff));
-  position: absolute;
-  inset: 0 0 auto;
-  height: 100%;
-  max-height: 55vh;
+/* Под ответ не резервируем высоту текста — при закрытой карточке вид не выдаёт его длину. */
+.study-card {
   width: 100%;
-  display: grid;
-  place-items: center;
-  padding: 16px;
+  max-width: 580px;
+  margin-inline: auto;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  box-shadow: 0 2px 6px #00000008, 0 10px 24px #00000005;
+}
+.study-card.concealed { cursor: pointer; }
+.card-body { display: flex; flex: 1; flex-direction: column; gap: 16px; }
+.card-head { display: flex; flex-direction: column; gap: 4px; }
+.card-head .meta:empty { display: none; }
+.card-head .term.size-m { font-size: 26px; }
+.card-answer .answer { text-align: left; line-height: 1.25; font-weight: 650; letter-spacing: -0.2px; }
+.card-reveal-content:not([hidden]) { display: grid; gap: 14px; }
+.concealed .card-head {
+  flex: 1 0 auto;
+  justify-content: flex-end;
+  text-align: center;
+  text-wrap: balance;
+  gap: 8px;
+}
+.card-prompt {
+  font-size: 14px;
+  color: var(--tg-theme-hint-color, #646d77);
+  margin-bottom: 6px;
+}
+.concealed .term.size-m { font-size: clamp(29px, 8.5vw, 40px); letter-spacing: -.025em; }
+.concealed .term.size-s { font-size: 25px; }
+.concealed .term.size-xs { font-size: 21px; line-height: 1.3; }
+.concealed .card-reveal-zone { display: flex; flex: 1.35 0 auto; }
+.card-spoiler {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 clamp(0px, 2vh, 20px);
+  gap: 14px;
   border: 0;
-  border-radius: 16px;
-  isolation: isolate;
-  overflow: hidden;
-  color: var(--spoiler-ink);
-  background: linear-gradient(145deg, color-mix(in srgb, var(--spoiler-accent) 10%, transparent), transparent 85%);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--spoiler-accent) 14%, transparent);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--tg-theme-accent-text-color, #1673bd);
   font: inherit;
   cursor: pointer;
 }
-.card-spoiler::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background:
-    radial-gradient(ellipse 41% 28% at 31% 30%, color-mix(in srgb, var(--spoiler-accent) 52%, transparent), transparent),
-    radial-gradient(ellipse 38% 29% at 70% 65%, color-mix(in srgb, var(--spoiler-accent) 42%, transparent), transparent),
-    radial-gradient(ellipse 38% 21% at 38% 73%, color-mix(in srgb, var(--spoiler-ink) 22%, transparent), transparent);
-  filter: blur(16px);
+.card-wave {
+  width: 100%;
+  max-width: 410px;
+  opacity: .56;
+  mask-image: linear-gradient(90deg, transparent, black 32%, black 68%, transparent);
 }
-.card-spoiler:focus-visible { outline: 2px solid var(--tg-theme-accent-text-color, #2481cc); outline-offset: 3px; }
+.card-spoiler:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .card-spoiler-label {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 16px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--spoiler-surface) 88%, transparent);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--spoiler-ink) 10%, transparent);
-  font-size: 14px;
-  font-weight: 650;
+  padding: 0 20px;
+  min-height: 46px;
+  border-radius: 16px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font-size: 15px;
+  font-weight: 600;
 }
-/* У длинного ответа анимируется только видимая дымка, а не весь текст и картинки. */
-.is-revealed .card-spoiler {
-  pointer-events: none;
-  animation: card-spoiler-dissolve .24s ease-out forwards;
-}
-@keyframes card-spoiler-dissolve {
-  to { transform: scale(1.09); opacity: 0; visibility: hidden; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .is-revealed .card-spoiler { animation: none; visibility: hidden; }
+.card-spoiler:active .card-spoiler-label { background: color-mix(in srgb, currentColor 16%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .card-reveal-content:not([hidden]) { animation: reveal-answer .15s ease-out; }
+  @keyframes reveal-answer { from { opacity: 0; transform: translateY(4px); } }
 }
 .card-rest { display: flex; flex-direction: column; gap: 10px; }
 
@@ -1032,9 +1035,23 @@ body {
   z-index: 80;
   pointer-events: none;
 }
-.damage-burst { position: absolute; right: 0; width: max-content; font-size: 38px; font-weight: 900; color: #fbbf24; text-shadow: 0 2px 3px #181023, 0 0 22px #f59e0b80; font-variant-numeric: tabular-nums; }
-.damage-burst small { font-size: 16px; }
-.damage-burst-undo { color: #c4b5fd; text-shadow: 0 2px 3px #181023, 0 0 18px #8b5cf680; }
+.damage-burst {
+  position: absolute;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 12px;
+  color: var(--tg-theme-text-color, #1a1a1a);
+  background: var(--tg-theme-bg-color, #fff);
+  box-shadow: inset 0 0 0 1px #8883, 0 2px 6px #0001;
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.damage-burst svg { color: #e6a10a; }
+.damage-burst-undo, .damage-burst-undo svg { color: var(--tg-theme-hint-color, #66707c); }
 .upgrade-offer { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--tg-theme-hint-color, #8884); }
 
 .upgrade-title { color: var(--tg-theme-text-color, #111318); }
@@ -1126,10 +1143,10 @@ body {
   inset: auto;
   height: 0;
   transform-origin: top right;
-  transform: translateY(20px) scale(.45);
+  transform: translateY(18px);
 }
 
-.quick-recall .card { cursor: auto; gap: 20px; overflow-wrap: anywhere; }
+.quick-recall .card { box-sizing: border-box; width: 100%; max-width: 580px; margin-inline: auto; cursor: auto; gap: 20px; overflow-wrap: anywhere; }
 .quick-label { color: var(--tg-theme-accent-text-color, #2481cc); font-size: 14px; font-weight: 600; }
 .quick-focus { display: grid; gap: 8px; margin-block: auto; text-align: center; }
 .quick-focus strong { font-size: clamp(24px, 7vw, 32px); line-height: 1.15; }
@@ -1153,4 +1170,144 @@ body {
 .lesson-intro h2 { margin: 0; }
 .lesson-intro > div { display: grid; gap: 2px; }
 
-.lesson-intro audio { width: 100%; min-width: 0; }
+/* Перевод и необязательная устная практика */
+.translate-screen {
+  --practice-accent: var(--tg-theme-accent-text-color, #1974c1);
+  --practice-line: var(--tg-theme-section-separator-color, #8795a52f);
+  gap: 12px;
+}
+.translate-screen > h1 { margin: 0; min-height: 36px; align-content: center; }
+.practice-caption {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--tg-theme-hint-color, #66707c);
+}
+.lesson-progress .practice-caption { display: flex; flex-wrap: wrap; gap: 2px 8px; justify-content: space-between; }
+:is(.lesson-progress, .skill-block) progress { display: block; appearance: none; border: 0; border-radius: 6px; overflow: hidden; }
+:is(.lesson-progress, .skill-block) progress::-webkit-progress-bar { background: color-mix(in srgb, var(--practice-accent) 15%, transparent); }
+:is(.lesson-progress, .skill-block) progress::-webkit-progress-value { background: var(--practice-accent); border-radius: 6px; }
+.translate-screen .word-guess-target { gap: 8px; padding: 16px; }
+.translate-screen .dialogue-line {
+  border-inline-start: 3px solid var(--practice-accent);
+  padding-inline-start: 12px;
+  margin-top: 4px;
+}
+.translate-screen .word-guess-clue { background: color-mix(in srgb, var(--practice-accent) 11%, transparent); }
+.translate-screen .word-guess-feedback {
+  padding: 16px;
+  background: var(--tg-theme-bg-color, #fff);
+  gap: 8px;
+}
+.translate-screen .word-guess-turn { gap: 12px; }
+.translate-screen form > :first-child { border-radius: 16px; overflow: hidden; }
+.practice-verdict { display: flex; align-items: center; gap: 6px; }
+.practice-verdict svg, .lesson-outcome svg { color: var(--practice-accent); }
+.practice-example, .lesson-fix { display: grid; gap: 4px; min-width: 0; }
+.practice-example audio { width: 100%; min-width: 0; }
+.practice-details summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  min-height: 44px;
+  font-size: 15px;
+  color: var(--tg-theme-hint-color, #66707c);
+  list-style: none;
+}
+.practice-details summary::-webkit-details-marker { display: none; }
+.practice-details[open] summary svg { transform: rotate(180deg); }
+.translate-screen > .practice-details { border-top: 1px solid var(--practice-line); }
+.lesson-score { display: flex; align-items: center; gap: 16px; }
+.translate-screen > button { flex: 0 0 auto; }
+.score-counts { margin: 0; flex: 1; display: grid; gap: 5px; font-size: 15px; }
+.score-counts > div { display: flex; justify-content: space-between; gap: 6px; }
+.score-counts > div:first-child { font-weight: 650; }
+.score-counts > div:not(:first-child) dt { color: var(--tg-theme-hint-color, #66707c); }
+.score-counts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.lesson-score strong { font-size: 20px; }
+.score-ring {
+  position: relative;
+  width: 84px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.score-ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: var(--practice-accent);
+  stroke-width: 5;
+}
+.score-ring small { color: var(--tg-theme-hint-color, #66707c); font-size: 14px; }
+.lesson-outcome {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--practice-line);
+}
+.lesson-outcome strong { font-size: 24px; }
+.lesson-fix { padding-block: 10px; border-top: 1px solid var(--practice-line); }
+.speaking-link {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  background: var(--tg-theme-bg-color, #fff);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  border: none;
+  border-radius: 16px;
+}
+.speaking-link small { display: block; margin-top: 3px; font-weight: 400; }
+.speaking-link svg { color: var(--practice-accent); }
+.speaking-link svg:last-child { transform: rotate(-90deg); margin-inline-start: auto; }
+.speaking-link:active { opacity: .7; }
+.translate-screen .speaking-round { justify-items: center; text-align: center; gap: 16px; text-wrap: pretty; }
+.speaking-round .word-guess-phrase { font-size: 22px; }
+.speaking-timer { width: clamp(108px, 20vh, 156px); font-size: 32px; }
+.speaking-timer svg { stroke-width: 3; }
+
+.practice-skills {
+  --practice-accent: var(--tg-theme-accent-text-color, #1974c1);
+  margin: 8px 16px;
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 16px;
+  background: var(--tg-theme-bg-color, #fff);
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.practice-skills .practice-details { border-top: 1px solid var(--tg-theme-section-separator-color, #8795a52f); }
+.practice-skills .practice-details summary { color: var(--tg-theme-accent-text-color, #1974c1); margin-bottom: -8px; }
+.skill-block { display: grid; gap: 8px; }
+.skill-block progress { width: 100%; height: 8px; accent-color: var(--tg-theme-button-color, #2481cc); }
+.practice-details .skill-block { margin-top: 16px; }
+.skill-row { display: flex; justify-content: space-between; gap: 12px; }
+.skill-row b { flex: none; font-variant-numeric: tabular-nums; }
+.skill-focus { display: grid; gap: 2px; }
+.skill-levels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.skill-levels > div {
+  padding: 10px 12px;
+  display: grid;
+  gap: 2px;
+  background: var(--tg-theme-secondary-bg-color, #f1f1f4);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.skill-levels b { font-size: 21px; line-height: 1.15; }
+.skill-levels > div:last-child { color: var(--tg-theme-accent-text-color, #1974c1); }
+
+@media (min-width: 550px) { .skill-levels { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

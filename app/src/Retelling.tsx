@@ -1,9 +1,10 @@
-import { Button, Text } from "@telegram-apps/telegram-ui";
+import { Button, Text, Title } from "@telegram-apps/telegram-ui";
+import { IconMic } from "./icons";
 import { useEffect, useRef, useState } from "react";
 
 const seconds = [60, 45, 30];
 
-export function Retelling({ phrase }: { phrase: string }) {
+export function Retelling({ phrase, onBack }: { phrase: string; onBack: () => void }) {
   const [round, setRound] = useState(0);
   const [left, setLeft] = useState<number>();
   const [waiting, setWaiting] = useState(false);
@@ -98,26 +99,48 @@ export function Retelling({ phrase }: { phrase: string }) {
     }, 250);
   }
 
+  const canRecord = !failed && typeof MediaRecorder !== "undefined" && typeof navigator.mediaDevices?.getUserMedia === "function";
+  const duration = seconds[round];
+  const remaining = left ?? duration;
   return (
-    <section className="word-guess-target lesson-intro" aria-label="Пересказ вслух">
-      <Text weight="2">Пересказ вслух · {ready ? `${round + 1} из 3` : "готово"}</Text>
-      <Text>{[
-        "Расскажи о своих планах на выходные. Что может пойти не так? Попробуй вставить фразу из урока.",
-        "Расскажи то же короче. Свяжи мысли с помощью first, then, in the end.",
-        "Ещё раз, только главное. Начни с The plan is… и добавь If that changes…",
-        "Вспомни первую и последнюю попытки. Где теперь меньше пауз?",
-      ][round]}</Text>
-      {ready && <Text lang="en" className="hint">{phrase}…</Text>}
-      {ready && left === undefined && <>
-        <Button size="m" onClick={() => void start(false)}>{waiting ? "Без записи" : "Таймер"} · {seconds[round]} с</Button>
-        {!failed && typeof MediaRecorder !== "undefined" && navigator.mediaDevices && <>
-          <Button size="m" mode="bezeled" loading={waiting} disabled={waiting} onClick={() => void start(true)}>Записать с таймером</Button>
-          <Text className="hint">Записи доступны только здесь, пока открыт итог занятия. На сервер они не отправляются.</Text>
-        </>}
+    <div className="screen preview word-guess translate-screen">
+      <Title Component="h1" level="2" weight="2">Пересказ вслух</Title>
+      <section className="word-guess-target speaking-round" aria-label="Пересказ вслух">
+        <span className="practice-caption" role="status">{ready ? `Попытка ${round + 1} из 3` : "Все три попытки завершены"}</span>
+        {ready && <div className="score-ring speaking-timer" role="timer" aria-label={`Осталось секунд: ${remaining}`}>
+          <svg viewBox="0 0 84 84" aria-hidden="true">
+            <circle cx="42" cy="42" r="37" opacity=".14" />
+            <circle cx="42" cy="42" r="37" pathLength={duration} strokeDasharray={`${remaining} ${duration}`} />
+          </svg>
+          <strong>{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</strong>
+        </div>}
+        {ready && <strong lang="en" className="word-guess-phrase">{phrase}…</strong>}
+        <Text>{[
+          "Расскажи о планах на выходные. Что может пойти не так? Попробуй использовать фразу из урока.",
+          "Расскажи то же короче. Свяжи мысли с помощью first, then, in the end.",
+          "Ещё раз, только главное. Начни с The plan is… и добавь If that changes…",
+          "Сравни первую и последнюю попытки. Где было меньше пауз?",
+        ][round]}</Text>
+      </section>
+      {ready && left === undefined && <div className="actions">
+        <Button size="l" stretched onClick={() => void start(false)}>{waiting ? "Начать без записи" : "Запустить таймер"}</Button>
+        {canRecord && (
+          <Button size="m" stretched mode="bezeled" loading={waiting} disabled={waiting} onClick={() => void start(true)}>
+            <span className="btn-label"><IconMic size={18} />Записать с таймером</span>
+          </Button>
+        )}
         {failed && <Text role="status">Запись недоступна. Можно говорить по таймеру.</Text>}
-      </>}
-      {left !== undefined && <Button size="l" onClick={finish}>{isRecording ? "Остановить запись" : "Закончить"} · {left} с</Button>}
-      {clips.map(clip => <audio key={clip.url} aria-label={`Попытка ${clip.round + 1}`} controls src={clip.url} />)}
-    </section>
+      </div>}
+      {left !== undefined && <Button size="l" stretched onClick={finish}>{isRecording ? "Остановить запись" : "Завершить попытку"}</Button>}
+      {left === undefined && clips.map(clip => (
+        <div className="practice-example" key={clip.url}>
+          <span className="practice-caption">Запись · попытка {clip.round + 1}</span>
+          <audio aria-label={`Запись попытки ${clip.round + 1}`} controls src={clip.url} />
+        </div>
+      ))}
+      {(clips.length > 0 || isRecording || (ready && canRecord)) &&
+        <span className="practice-caption">Записи хранятся только на устройстве до выхода из пересказа.</span>}
+      <Button size="m" stretched mode={ready ? "plain" : "filled"} onClick={onBack}>К итогам</Button>
+    </div>
   );
 }
