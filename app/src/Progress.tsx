@@ -1,4 +1,4 @@
-import { Button, Cell, Chip, List, Placeholder, Progress as Bar, Section, Select, Spinner, Switch, Text, Title } from "@telegram-apps/telegram-ui";
+import { Button, Cell, List, Placeholder, Progress as Bar, Section, Select, Spinner, Switch, Text, Title } from "@telegram-apps/telegram-ui";
 import { useEffect, useState } from "react";
 import { getFriendProgress, getProgress, setProgressSharing, type FriendProgress, type Progress } from "./api";
 import { useBackButton } from "./telegram";
@@ -59,6 +59,7 @@ export function ProgressScreen({ onExit }: { onExit: () => void }) {
       )}
       {friendId ? <FriendDashboard key={friendId} id={friendId} /> : (
         <>
+          {data.skills && <Vocabulary profile={data.skills} />}
           <WeekOverview data={data} />
           {data.recall && <RecallResults summary={data.recall} />}
           {data.skills && <SkillMap profile={data.skills} />}
@@ -109,6 +110,31 @@ function WeekOverview({ data }: { data: Progress }) {
   </section>;
 }
 
+const levelNames = ["Узнаю", "Вспоминаю", "В задании", "В диалоге"];
+
+function Vocabulary({ profile }: { profile: NonNullable<Progress["skills"]> }) {
+  const { levels, growth } = profile;
+  const total = levels.reduce((n, row) => n + row.count, 0);
+  if (!total) return null;
+  return <section className="vocabulary" aria-label="Рост словаря">
+    <h2>Словарь <span>{total}</span></h2>
+    <div className="vocabulary-bar" aria-hidden="true">
+      {levels.map(row => <i key={row.label} style={{ flexGrow: row.count }} />)}
+    </div>
+    <div className="vocabulary-levels">
+      {levels.map((row, i) => <div key={row.label}><i />{levelNames[i]}<b>{row.count}</b></div>)}
+    </div>
+    <div className="vocabulary-growth">
+      <strong>За 7 дней</strong>
+      <span>Первый верный ответ · {growth.added}</span>
+      <span>На новом уровне · {growth.promoted}</span>
+      {growth.examples.map(({ term, from, to }, index) =>
+        <div key={index}><b>{term}</b><span>{levelNames[from - 1]} → {levelNames[to - 1]}</span></div>)}
+    </div>
+    <p>У каждого слова показан самый сложный успешный ответ. «В диалоге» — когда ты сам использовал слово в реплике.</p>
+  </section>;
+}
+
 function SkillMap({ profile }: { profile: NonNullable<Progress["skills"]> }) {
   const { week, levels, skills, errors, dialogues } = profile;
   const known = levels.reduce((n, row) => n + row.count, 0);
@@ -128,15 +154,6 @@ function SkillMap({ profile }: { profile: NonNullable<Progress["skills"]> }) {
       </div> : <span className="practice-caption">{week.trained
         ? "В «Переводе» уже можно проверить, что ты помнишь спустя неделю."
         : "После недели занятий в «Переводе» здесь появятся результаты диалогов без подсказок."}</span>}
-      {known > 0 && <>
-        <span>Словарь · {known}</span>
-        <div className="skill-levels">
-          {levels.map((row, i) => <div key={row.label}>
-            <b>{row.count}</b><span>{["Узнаю", "Вспоминаю", "В задании", "В диалоге"][i]}</span>
-          </div>)}
-        </div>
-        <span className="practice-caption">«В диалоге» — слова из словаря, которые ты сам использовал в ответе.</span>
-      </>}
       {focus && <div className="skill-focus">
         <span className="practice-caption">Стоит повторить</span>
         <span>{focus.category}</span>
@@ -335,8 +352,8 @@ function ActivityCharts({ days, practice }: { days: Progress["activity"]; practi
       <Section>
         <div className="progress-period">
           <div className="chips" role="group" aria-label="Период прогресса">
-            <Chip Component="button" type="button" className="word-filter" mode={period === 7 ? "mono" : "outline"} aria-pressed={period === 7} onClick={() => setPeriod(7)}>7 дней</Chip>
-            <Chip Component="button" type="button" className="word-filter" mode={period === 28 ? "mono" : "outline"} aria-pressed={period === 28} onClick={() => setPeriod(28)}>4 недели</Chip>
+            <button type="button" className="word-filter" aria-pressed={period === 7} onClick={() => setPeriod(7)}>7 дней</button>
+            <button type="button" className="word-filter" aria-pressed={period === 28} onClick={() => setPeriod(28)}>4 недели</button>
           </div>
           <Text className="hint">{dayLabel(visibleDays[0].date)} – {dayLabel(visibleDays[visibleDays.length - 1].date)}</Text>
         </div>

@@ -96,7 +96,7 @@ export function App() {
   }, [openFromMenu]);
 
   const menu = <CornerMenu key={page} current={page} onPick={openFromMenu} items={[
-    ...(!tab ? tabs.map(([id, label, Icon]) => ({ page: id, label, icon: <Icon size={16} /> })) : []),
+    ...(!tab || tab === "learn" ? tabs.filter(([id]) => id !== tab).map(([id, label, Icon]) => ({ page: id, label, icon: <Icon size={16} /> })) : []),
     { page: "words", icon: <IconBook size={16} />, label: "Слова" },
     { page: "sets", icon: <IconBox size={16} />, label: "Наборы" },
     { page: "grammar", icon: <IconGrammar size={16} />, label: "Грамматика" },

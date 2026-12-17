@@ -80,9 +80,11 @@
 }
 .rhythm .study-tabs [aria-current] { color: var(--lime); font-weight: 650; }
 .rhythm .study-tabs [aria-current] svg { stroke-width: 2.2; }
-.rhythm:has(.keyboard-open) { --tabs-height: 0px; }
-.rhythm:has(.keyboard-open) .study-tabs { display: none; }
-.rhythm .actions.fixed { bottom: var(--tabs-height); padding-bottom: 10px; box-sizing: border-box; max-width: 580px; margin: auto; }
+.rhythm:has(.keyboard-open:not([hidden] *)), .rhythm[data-tab="learn"]:has(.focus-round) { --tabs-height: 0px; }
+.rhythm:has(.keyboard-open:not([hidden] *)) .study-tabs, .rhythm[data-tab="learn"]:has(.focus-round) .study-tabs { display: none; }
+.rhythm .actions.fixed { bottom: var(--tabs-height); padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  box-sizing: border-box; max-width: 580px; margin: auto; box-shadow: none; background: var(--paper);
+}
 .rhythm .next-translation { bottom: var(--tabs-height); padding-bottom: 8px; }
 .rhythm .today-panel {
   flex: 1; display: flex; flex-direction: column; gap: clamp(12px,2.1dvh,22px);
@@ -119,9 +121,9 @@
 .rhythm .today-links .day-link { justify-content: space-between; color: var(--muted); font-size: 14px; font-weight: 500; }
 .day-link span { color: var(--lime); }
 
-/* Во время повторения ключевое действие остаётся над навигацией. */
-.rhythm .learn-page .screen { padding-bottom: 18px; }
-.rhythm .learn-page .screen:has(.actions.fixed) { padding-bottom: 88px; }
+/* В раунде место вкладок занимают действия с карточкой. */
+.rhythm .learn-page .screen { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+.rhythm .learn-page .screen:has(.actions.fixed) { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
 .rhythm .study-card { box-shadow: none; min-height: 290px; border-radius: 24px; }
 .rhythm .study-card.concealed { background: var(--paper); padding: 12px 0 0; }
 .rhythm .concealed .term.size-m { font-size: clamp(36px,12vw,56px); letter-spacing: -.05em; }
@@ -214,7 +216,6 @@
   width: 100%; max-width: 580px; margin-inline: auto; box-sizing: border-box;
   overflow-wrap: anywhere;
 }
-.rhythm:not([data-tab]) .actions.fixed { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 .rhythm:not([data-tab]) .card { border-radius: 24px; box-shadow: none; }
 .rhythm :is(.settings-list,.word-list,.word-profile,.word-form) {
   padding-block: max(12px,env(safe-area-inset-top)) calc(20px + env(safe-area-inset-bottom));
@@ -338,4 +339,107 @@
   .rhythm .word-list .word-filter { padding-inline: 9px; font-size: 13px; }
   .rhythm .task-list button { gap: 9px; padding-block: 13px; }
   .rhythm .explain-screen h1 { font-size: 23px; }
+}
+
+/* Режимы раскрываются через счётчик. На экране остаётся одна панель действий. */
+.rhythm .keyboard-open .actions.fixed { padding: 0; }
+.rhythm .actions.fixed .row>button:first-child { background: var(--soft); color: var(--ink); }
+.rhythm .focus-round .card { box-shadow: none; }
+.round-toggle {
+  flex: 1;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font: inherit;
+  font-weight: 580;
+  color: var(--muted);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0 4px;
+}
+.round-track { flex: 1; background: var(--track); border-radius: 6px; height: 5px; }
+.round-track i { display: block; height: 100%; background: var(--lime); border-radius: inherit; }
+.round-options { display: grid; gap: 8px; padding-block: 4px; min-width: 0; }
+.round-options .top-title { color: var(--muted); font-size: 15px; }
+.rhythm .corner-list { border: 1px solid var(--line); border-radius: 20px; }
+.rhythm .corner-item { min-height: 44px; flex-shrink: 0; }
+.rhythm .corner-item-icon { color: var(--lime); }
+
+/* Итоги дня. */
+.day-summary { display: grid; gap: clamp(14px, 3dvh, 30px); margin-block: auto; }
+.day-finish { display: flex; align-items: center; gap: 18px; }
+.day-finish .day-ring { width: clamp(78px, 23vw, 110px); min-width: 0; flex: none; margin: 0; }
+.day-finish .day-ring b { font-size: 26px; }
+.day-finish .day-ring small { font-size: 14px; }
+.day-finish .day-ring span { display: none; }
+.day-summary h2 { font-size: clamp(21px, 5.7vw, 27px); line-height: 1.14; letter-spacing: -.04em; margin: 0 0 6px; text-wrap: balance; }
+.day-finish>div:last-child span { color: var(--muted); font-size: 14px; }
+.rhythm .today-panel .day-records, .day-next {
+  display: grid; text-align: left; padding: 18px; border-radius: 22px; background: var(--surface);
+  min-width: 0; gap: 6px; overflow-wrap: anywhere;
+}
+.day-records>span:first-child, .day-next strong {
+  display: flex; align-items: center; justify-content: space-between;
+  color: var(--lime); font-size: 14px; font-weight: 600;
+}
+.day-records strong { font-size: 21px; letter-spacing: -.03em; margin-bottom: 6px; }
+.day-records .recall-word { padding-block: 9px 3px; border-top: 1px solid var(--line); }
+.day-records .recall-word b { white-space: nowrap; color: var(--lime); font-weight: 600; }
+.day-records small { color: var(--muted); font-weight: 450; }
+
+/* Подсказка, задание и ответ. */
+.rhythm .translating { gap: 10px; }
+.rhythm .translating>h1 { font-size: 24px; min-height: 40px; }
+.translating .lesson-progress .practice-caption { font-size: 13px; margin-bottom: 6px; }
+.phrase-tip { padding: 14px 16px 0; background: var(--wash); border-radius: 18px; font-size: 15px; line-height: 1.35; }
+.phrase-tip h2 { display: flex; justify-content: space-between; gap: 6px; align-items: center;
+  margin: 0 0 6px; font-size: 21px; letter-spacing: -.03em; color: var(--lime); }
+.phrase-tip h2 svg { width: 66px; flex: none; }
+.phrase-tip span { display: block; }
+.phrase-tip summary { color: var(--lime); font-size: 14px; }
+.phrase-tip details[open] { padding-bottom: 14px; }
+.phrase-tip p { margin: 4px 0 12px; }
+.rhythm .translating .word-guess-target { padding: 8px 0; gap: 4px; background: none; font-size: 18px; line-height: 1.36; }
+.rhythm .translation-entry textarea {
+  appearance: none; resize: none; box-sizing: border-box; width: 100%; min-height: 76px;
+  background: var(--surface); color: var(--ink); border: 1.5px solid var(--track); outline: none;
+  padding: 13px 15px; font: inherit; line-height: 1.35; overflow-y: auto;
+}
+.rhythm .translation-entry textarea:focus { border-color: var(--lime); }
+.translation-entry textarea::placeholder { color: var(--muted); }
+.rhythm .translation-entry button[type="submit"]:disabled { opacity: 1; background: var(--soft); color: var(--muted); }
+.rhythm .translating.keyboard-open { gap: 6px; padding: 8px 14px; overflow-y: auto; }
+.translating.keyboard-open>:is(h1,.lesson-progress,.story-view,.phrase-tip,.practice-details,.translate-directions) { display: none; }
+.translating.keyboard-open .word-guess-target { min-height: 56px; overflow-y: auto; flex: 1; align-content: start; }
+.translating.keyboard-open .translation-entry { flex-shrink: 0; gap: 4px; }
+.rhythm .translating.keyboard-open textarea { min-height: 58px; padding-block: 7px; }
+@media (max-height: 680px) {
+  .rhythm .translating { gap: 6px; }
+  .translating .story-view.compact { height: 76px; }
+}
+
+/* Высшая подтверждённая ступень каждого слова. */
+.vocabulary { margin: 16px 16px 0; }
+.vocabulary h2 { margin: 0; font-size: 23px; letter-spacing: -.04em; }
+.vocabulary h2 span { color: var(--muted); font-weight: 500; }
+.vocabulary-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; margin: 14px 0; }
+.vocabulary-levels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
+.vocabulary-levels>div { display: flex; align-items: center; gap: 7px; font-size: 14px; }
+.vocabulary-levels b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.vocabulary-levels i { height: 9px; width: 9px; border-radius: 50%; }
+.vocabulary :is(.vocabulary-bar,.vocabulary-levels)>:first-child { --level: color-mix(in srgb, var(--ink) 35%, var(--paper)); }
+.vocabulary :is(.vocabulary-bar,.vocabulary-levels)>:nth-child(2) { --level: var(--mint); }
+.vocabulary :is(.vocabulary-bar,.vocabulary-levels)>:nth-child(3) { --level: var(--lime); }
+.vocabulary :is(.vocabulary-bar,.vocabulary-levels)>:last-child { --level: var(--ink); }
+.vocabulary i { background: var(--level); flex-shrink: 0; }
+.vocabulary-growth { display: grid; gap: 6px; margin-top: 18px; background: var(--surface); padding: 16px; border-radius: 20px; font-size: 15px; }
+.vocabulary-growth strong { color: var(--lime); }
+.vocabulary-growth div { display: flex; justify-content: space-between; gap: 6px; border-top: 1px solid var(--line); padding-top: 9px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.vocabulary-growth div span { color: var(--lime); font-size: 14px; }
+.vocabulary p { font-size: 14px; line-height: 1.4; color: var(--muted); }
+@media (max-width: 365px) {
+  .vocabulary-levels { gap: 10px 12px; }
+  .vocabulary-levels>div { gap: 4px; font-size: 13px; }
 }

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app/server";
 import { cards, reviewLogs } from "../src/db/schema";
 import { sendReminders } from "../src/reminder-loop";
+import { practiceProfile } from "../src/services/personal-practice";
 import { recallChallenges, recallSummary } from "../src/services/recall-records";
 import { recordAnswer } from "../src/services/review";
 import { createRoom } from "../src/services/rooms";
@@ -34,6 +35,16 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("личные рекорды на повторении", () => {
+  it("считает рост по лучшим успешным ответам до и после границы недели", async () => {
+    const { db, user, log } = await setup();
+    await log(0, "good", "app_en_ru");
+    await log(2 * DAY, "again", "app_sentence");
+    await log(5 * DAY, "good", "app_ru_en");
+    expect((await practiceProfile(db, user.id, at(8 * DAY))).growth).toEqual({
+      added: 0, promoted: 1, examples: [{ term: "R&D", from: 1, to: 2 }],
+    });
+  });
+
   it("от напоминания до результата в Mini App и боте, повтор запроса и отмена", async () => {
     const { h, db, user, card, answer } = await setup();
     await answer(0, 0);
@@ -75,11 +86,13 @@ describe("личные рекорды на повторении", () => {
     expect(result.recall).toEqual({ today: 1, highlights: [{ term: "R&D", days: 12, previous: 4 }],
       milestones: [{ days: 1, total: 1, added: 0 }, { days: 7, total: 1, added: 1 }, { days: 30, total: 0, added: 0 }] });
     expect((await get("/api/progress")).recall).toEqual(result.recall);
+    expect((await get("/api/today")).recall).toEqual(result.recall);
     await h.bot.handleUpdate(h.message(100, "/learn"));
     expect(h.calls.some(({ payload }) => String(payload.text).includes("<b>R&amp;D</b> — вспомнил спустя 12 дней"))).toBe(true);
     expect((await post("/api/undo", body)).status).toBe(200);
     expect((await get(queue)).cards[0].challenge).toEqual(challenge);
     expect((await get("/api/progress")).recall).toMatchObject({ today: 0, highlights: [] });
+    expect((await get("/api/today")).recall).toMatchObject({ today: 0, highlights: [] });
   });
 
   it("не даёт рекорд за знакомство, быстрый повтор после провала или чужую карточку", async () => {

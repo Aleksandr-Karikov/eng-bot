@@ -328,6 +328,12 @@ it("promotes a recognised word through production and a delayed dialogue without
   expect(JSON.stringify(step)).not.toContain("deadline");
   await answer(step.id, "The deadline is today.");
   expect(await levels()).toEqual([0, 0, 0, 1]);
+  const growth = async (ms: number) => (await practiceProfile(db, user.id, at(ms))).growth;
+  expect(await growth(DAY)).toEqual({ added: 1, promoted: 0, examples: [] });
+  expect(await growth(8 * DAY)).toEqual({
+    added: 0, promoted: 1, examples: [{ term: "deadline", from: 3, to: 4 }],
+  });
+  expect(await growth(8 * DAY + 1)).toEqual({ added: 0, promoted: 0, examples: [] });
   expect(await db.select().from(reviewLogs)).toHaveLength(1);
 });
 

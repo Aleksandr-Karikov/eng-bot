@@ -98,6 +98,7 @@ try {
   await page.goto(origin + "/app/?tab=learn");
   await page.waitForSelector(".card-spoiler", { visible: true });
   assert.equal(await page.$eval(".top-count", el => el.textContent), "0 / 10");
+  assert.equal(await page.$eval(".study-tabs", el => getComputedStyle(el).display), "none");
   await page.click('[aria-label="Показать режимы"]');
   await click("Без зачёта");
   await click("Показать ответ");
@@ -105,7 +106,7 @@ try {
   await page.waitForFunction(() => document.querySelector(".top-count")?.textContent === "1 / 12");
   await click("Показать ответ");
   const question = await page.$eval(".term", el => el.textContent);
-  await click("Перевод");
+  await menu("Перевод");
   await click("Карточки");
   assert.equal(await page.$eval(".term", el => el.textContent), question);
   assert.equal(await page.$eval(".top-count", el => el.textContent), "1 / 12");
@@ -120,7 +121,7 @@ try {
     if (n === 0) await click("Дальше");
     if (n === 2) {
       await click("Сверить");
-      await click("Прогресс");
+      await menu("Прогресс");
       await click("Карточки");
       await page.waitForSelector(".quick-recall", { visible: true });
       await click("Дальше");
@@ -132,6 +133,7 @@ try {
   await click("Сегодня");
   await page.waitForSelector(".today-panel .day-ring");
   assert.equal(await page.$eval(".today-panel .day-ring", el => el.getAttribute("aria-valuenow") === el.getAttribute("aria-valuemax")), true);
+  assert.equal(await page.$eval(".today-plan button", el => el.textContent.trim()), "Перейти к переводу");
   await click("Карточки");
   await page.click(".round-words summary");
   await page.waitForSelector(".round-words .result-stat", { visible: true });
@@ -149,8 +151,13 @@ try {
   const draft = "I'm looking for a gift.";
   await page.waitForSelector(".translate-screen textarea");
   await page.type(".translate-screen textarea", draft);
+  const position = await page.evaluate(() => {
+    window.scrollTo(0, document.body.scrollHeight);
+    return window.scrollY;
+  });
   await click("Прогресс");
   await page.waitForSelector(".rhythm-week");
+  await page.waitForSelector(".vocabulary-growth");
   assert.equal(await page.$$(".week-plot > div").then(items => items.length), 7);
   await page.$eval(".learning-awards summary", el => el.scrollIntoView({ block: "center" }));
   await page.click(".learning-awards summary");
@@ -162,12 +169,22 @@ try {
   await click("Перевод");
   await page.waitForSelector(".translate-screen textarea");
   assert.equal(await page.$eval(".translate-screen textarea", el => el.value), draft);
+  assert.equal(await page.evaluate(() => window.scrollY), position);
   for (let i = 0; i < 8; i++) {
     if (i === 1) {
       await page.waitForSelector(".translate-screen textarea");
       assert.equal(await page.$eval(".translate-screen textarea", el => el.value), "");
     }
+    if (i === 3) {
+      await page.waitForSelector(".phrase-tip");
+      await page.type(".translate-screen textarea", "My answer");
+      assert.equal((await page.$$(".phrase-tip")).length, 1);
+      assert.ok(await page.$eval(".translation-entry button[type=submit]", el =>
+        el.getBoundingClientRect().bottom <= document.querySelector(".study-tabs")!.getBoundingClientRect().top));
+    }
     await click(i === 0 ? "Показать выражение" : "Показать вариант");
+    await page.waitForSelector(".word-guess-feedback", { visible: true });
+    assert.equal(await page.$(".phrase-tip"), null);
     await click(i === 7 ? "К итогам" : "Дальше");
   }
   await page.waitForSelector(".lesson-result");

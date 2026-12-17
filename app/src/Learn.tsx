@@ -9,7 +9,7 @@ import { CorrectionForm } from "./CorrectionForm";
 import { cardAudioPath, preloadAudio } from "./sound";
 import { setStudyLanguage, studyLanguage } from "./language";
 
-import { Button, Chip, Placeholder, Progress, Spinner, Text } from "@telegram-apps/telegram-ui";
+import { Button, Placeholder, Spinner, Text } from "@telegram-apps/telegram-ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { addWord, ApiError, getMe, getQueue, queueRevision, pictureUrl, prepareWord, finishRecall, sendAnswer, sendDrillAnswer, undoAnswer, wordAction, type CardAnswer, type Card, type DrillItem, type Me, type QueueItem, type QueueMode } from "./api";
 import { ChoiceCard } from "./ChoiceCard";
@@ -17,7 +17,7 @@ import { TypeCard } from "./TypeCard";
 import { DialogueCard } from "./DialogueCard";
 import { LessonButton } from "./LessonButton";
 import { SwipeCard } from "./SwipeCard";
-import { IconChevronDown, IconChevronUp, IconPencil, IconUndo } from "./icons";
+import { IconClose, IconChevronDown, IconChevronUp, IconPencil, IconUndo } from "./icons";
 import { haptic, notify, useBackButton } from "./telegram";
 
 const MODES: Array<{ id: QueueMode; label: string }> = [
@@ -26,15 +26,6 @@ const MODES: Array<{ id: QueueMode; label: string }> = [
   { id: "fresh", label: "Новые" },
   { id: "hard", label: "Без зачёта" },
 ];
-
-/** Свёрнута ли шапка с режимами — помним на устройстве: кто свернул ради места, не хочет сворачивать снова. */
-function savedFolded(): boolean {
-  try {
-    return localStorage.getItem("wordboss-header-folded") !== "0";
-  } catch {
-    return true;
-  }
-}
 
 /** При открытии восстанавливаем последний режим с зачётом. */
 function savedMode(): QueueMode {
@@ -66,8 +57,7 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
   const [done, setDone] = useState(0);
   const [answers, setAnswers] = useState<RoundAnswer[]>([]);
   const [dialogueVersion, setDialogueVersion] = useState(0);
-  /** Шапка с режимами свёрнута — на карточку уходит больше места. */
-  const [headerFolded, setHeaderFolded] = useState(savedFolded);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   /** Отвеченные карточки (последняя — в конце) и их запросы: отмена ждёт, пока ответ дойдёт до сервера. */
@@ -130,6 +120,7 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
   }, []);
 
   const changeMode = useCallback((next: QueueMode) => {
+    setOptionsOpen(false);
     if (next === mode) return;
     haptic.select();
     if (next !== "hard") {
@@ -145,6 +136,7 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
   }, [mode, resetRound]);
 
   const restart = (extra = false) => {
+    setOptionsOpen(false);
     resetRound();
     void load(0, extra);
   };
@@ -202,6 +194,7 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
 
   /** Следующее задание; очередь кончилась — догружаем. */
   const advance = useCallback(() => {
+    setOptionsOpen(false);
     setDone((n) => n + 1);
     const [current, next] = queue;
     // Ответ на повтор мог вернуть слово в изучение и занять свободное место.
@@ -312,47 +305,25 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
     if (!card.practice) setHistory((h) => [...h, { card, sent: Promise.resolve({ result: "ok" as const }) }].slice(-UNDO_DEPTH));
   };
   const total = done + queue.length;
-  // Кнопки в углу видны всегда — и на загрузке, и на «Готово», чтобы до слов и настроек можно было дойти.
-  const fold = () => {
-    const next = !headerFolded;
-    setHeaderFolded(next);
-    try {
-      localStorage.setItem("wordboss-header-folded", next ? "1" : "0");
-    } catch {
-      // хранилище недоступно — настройка просто не запомнится
-    }
-  };
+  const focused = !error && Boolean(card || (practice?.step && me));
+  const options = focused && optionsOpen;
   const header = (
     <header className="top">
-      {/* Свернуть шапку с режимами: на телефоне каждая полоса отнимает место у карточки.
-          В итогах оставляем доступ к смене режима. */}
-      {card || done ? (
-        <button
-          className="corner-button fold-button"
-          aria-label={headerFolded ? "Показать режимы" : "Свернуть шапку"}
-          aria-expanded={!headerFolded}
-          onClick={fold}
-        >
-          {headerFolded ? <IconChevronDown size={16} /> : <IconChevronUp size={16} />}
+      {focused ? <>
+        <button type="button" className="corner-button" aria-label="Вернуться на главный экран" onClick={onToday}>
+          <IconClose size={19} />
         </button>
-      ) : null}
-      <Text weight="2" className="top-title">
-        {headerFolded && mode !== "all" ? MODES.find(m => m.id === mode)?.label : me?.room ?? "Карточки"}
-      </Text>
+        <button type="button" className="round-toggle" aria-label={options ? "Скрыть режимы" : "Показать режимы"} aria-describedby="round-count"
+          aria-expanded={options} onClick={() => setOptionsOpen(!options)}>
+          <span className="top-count" id="round-count">{done} / {total}</span>
+          <span className="round-track" aria-hidden="true"><i style={{ width: (total ? done / total * 100 : 0) + "%" }} /></span>
+          {options ? <IconChevronUp size={16}/> : <IconChevronDown size={16}/>}
+        </button>
+      </> : <Text weight="2" className="top-title">{me?.room ?? "Карточки"}</Text>}
       <div className="top-right">
-        {card && (
-          <Text className="hint top-count">
-            {done} / {total}
-          </Text>
-        )}
         {history.length > 0 && (
           <button className="corner-button" aria-label="Отменить последний ответ" onClick={() => void undo()}>
             <IconUndo size={18} />
-          </button>
-        )}
-        {!practice && card?.kind === "card" && (
-          <button className="corner-button" aria-label="Исправить слово с ИИ" onClick={() => setCorrecting(card.word)}>
-            <IconPencil size={18} />
           </button>
         )}
         {corner}
@@ -362,19 +333,24 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
 
   const count = (id: QueueMode) =>
     !me ? undefined : id === "all" ? me.due.review + me.due.fresh : id === "reviews" ? me.due.review : id === "fresh" ? me.due.fresh : undefined;
-  // На пустом экране режимы нужны, чтобы из «Новые» можно было перейти к повторам.
-  const modes = headerFolded && (card || done) ? null : (
-    <div className="chips modes" role="group" aria-label="Режим обучения">
-      {MODES.map((m) => (
-        <Chip key={m.id} Component="button" type="button" className="word-filter"
-          aria-pressed={mode === m.id} mode={mode === m.id ? "mono" : "outline"} onClick={() => changeMode(m.id)}>
-          {m.label}
-          {count(m.id) ? ` ${count(m.id)}` : ""}
-        </Chip>
-      ))}
+  const modes = !focused || options ? (
+    <div className="round-options">
+      {options && <div className="top">
+        <span className="top-title">{me?.room ?? "Карточки"}</span>
+        {!practice && card?.kind === "card" &&
+          <button className="corner-button" aria-label="Исправить слово с ИИ" onClick={() => setCorrecting(card.word)}>
+            <IconPencil size={18} />
+          </button>}
+      </div>}
+      <div className="chips modes" role="group" aria-label="Режим обучения">
+        {MODES.map(m => (
+          <button key={m.id} type="button" className="word-filter" aria-pressed={mode === m.id} onClick={() => changeMode(m.id)}>
+            {m.label}{count(m.id) ? ` ${count(m.id)}` : ""}
+          </button>
+        ))}
+      </div>
     </div>
-  );
-
+  ) : null;
 
   if (correcting) return (
     <>
@@ -391,10 +367,9 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
   );
 
   if (practice?.step && me) return (
-    <div className="screen">
+    <div className="screen focus-round">
       {header}
       {modes}
-      <Progress value={total ? (done / total) * 100 : 0} />
       <QuickRecall key={`${practice.card.cardId}-${practice.step.kind}`} card={practice.card}
         view={me.view} step={practice.step} preferred={me.recallPreference} onFinish={finishPractice}
         onChecked={({ method, elapsed }) => {
@@ -429,12 +404,11 @@ export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, o
   }
 
   return (
-    <div className="screen">
+    <div className="screen focus-round">
       {header}
       {modes}
-      {!headerFolded && mode === "hard" && <Text className="hint practice-note">Ответы не идут в зачёт</Text>}
+      {mode === "hard" && <Text className="hint practice-note">Ответы не идут в зачёт</Text>}
       {card.kind === "card" && card.extra && <Text className="hint practice-note">Сверх плана · ответы засчитываются</Text>}
-      <Progress value={total ? (done / total) * 100 : 0} />
       {card.kind === "card" && card.challenge && <RecallPrompt challenge={card.challenge} />}
       {card.kind === "drill" ? (
         <ChoiceCard

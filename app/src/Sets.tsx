@@ -1,7 +1,6 @@
 import { Button, Cell, Placeholder, Section, Spinner, Text } from "@telegram-apps/telegram-ui";
 import { useCallback, useEffect, useState } from "react";
 import { decideSetItem, getSetItems, getSets, setSetTarget, type SetItem, type SetTargetState, type WordSetInfo } from "./api";
-import { useBottomButtons } from "./bottomButtons";
 import { DeckCard, type DeckAction } from "./Deck";
 import { IconArrow, IconCheck, IconUndo } from "./icons";
 import { haptic, notify, useBackButton } from "./telegram";
@@ -238,12 +237,11 @@ function SetDeck({ id, target, onChooseRoom, onExit }: {
 }
 
 function SetDone({ learned, roomName, onExit }: { learned: number; roomName?: string; onExit: () => void }) {
-  const native = useBottomButtons({ text: "К наборам", onClick: onExit });
   return (
     <Placeholder
       header="Набор разобран"
       description={learned ? `${learned} слов добавлено в «${roomName ?? "Мои слова"}» — они придут в карточках.` : "Новых слов для тебя в нём не нашлось."}
-      action={native ? undefined : <Button onClick={onExit}>К наборам</Button>}
+      action={<Button onClick={onExit}>К наборам</Button>}
     />
   );
 }

@@ -1,7 +1,6 @@
 import { Button, Text, Title } from "@telegram-apps/telegram-ui";
 import { useCallback, useState, type ReactNode } from "react";
 import type { Quiz } from "./api";
-import { useBottomButtons } from "./bottomButtons";
 import { IconCheck, IconCross } from "./icons";
 import { haptic } from "./telegram";
 
@@ -40,10 +39,6 @@ export function ChoiceCard({
     },
     [chosen, quiz.correct, onAnswer],
   );
-
-  // До ответа нижних кнопок нет; после — «Дальше».
-  const waiting = answered;
-  const native = useBottomButtons(waiting ? { text: "Дальше", onClick: onNext } : undefined);
 
   const [before, after] = splitGap(quiz.question);
   return (
@@ -102,7 +97,7 @@ export function ChoiceCard({
           </div>
         )}
       </div>
-      {waiting && !native && (
+      {answered && (
         <div className="actions fixed">
           <Button size="l" stretched onClick={onNext}>
             Дальше

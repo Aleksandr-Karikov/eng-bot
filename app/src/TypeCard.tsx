@@ -4,7 +4,6 @@ import { useTypeKeyboard } from "./useTypeKeyboard";
 import { Button, Spinner, Text, Textarea, Title } from "@telegram-apps/telegram-ui";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, checkAnswer, saveMistakes, type Answer, type Card, type CheckResult, type VoiceAccent } from "./api";
-import { useBottomButtons } from "./bottomButtons";
 import { transcription } from "./format";
 import { haptic, notify, PageVisible } from "./telegram";
 import { gapCount, gapSegments } from "./gaps";
@@ -23,7 +22,7 @@ function Marked({ text }: { text: string }) {
 }
 
 /**
- * Задание с ответом текстом: пропуск по смыслу и диктант. «Проверить» — нативной кнопкой,
+ * Задание с ответом текстом: пропуск по смыслу и диктант. Кнопки закреплены снизу,
  * проверка и оценка — на сервере; разбор остаётся до «Дальше». onRated — карточка оценена (для отмены), onRateSelf —
  * проверить не вышло и человек оценил себя сам.
  */
@@ -86,17 +85,6 @@ export function TypeCard({ card, voice, onRated, onRateSelf, onNext }: { card: C
       }
     },
     [answerText, answers, answer, gaps, card, checking, result, onRated, onNext],
-  );
-
-  const native = useBottomButtons(
-    keyboardOpen ? undefined : result
-      ? result.unchecked
-        ? undefined
-        : { text: "Дальше", onClick: onNext }
-      : checking
-        ? undefined
-        : { text: "Проверить", onClick: () => void submit() },
-    keyboardOpen || result || checking ? undefined : { text: "Не знаю", onClick: () => void submit(true) },
   );
 
   const task =
@@ -215,7 +203,7 @@ export function TypeCard({ card, voice, onRated, onRateSelf, onNext }: { card: C
           </div>
         )}
       </div>
-      {(!native || keyboardOpen) && !result && !checking && (
+      {!result && !checking && (
         <div className="actions fixed">
           <div className="row">
             <Button mode="gray" size={keyboardOpen ? "m" : "l"} stretched onClick={() => void submit(true)}>
@@ -227,7 +215,7 @@ export function TypeCard({ card, voice, onRated, onRateSelf, onNext }: { card: C
           </div>
         </div>
       )}
-      {(!native || keyboardOpen) && result && !result.unchecked && (
+      {result && !result.unchecked && (
         <div className="actions fixed">
           <Button size="l" stretched onClick={onNext}>
             Дальше

@@ -3,7 +3,6 @@ import { studyLanguage } from "./language";
 import { Button, Input, List, Section, Spinner, Text, Textarea, Title } from "@telegram-apps/telegram-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addWord, prepareWord, type WordDraft } from "./api";
-import { useBottomButtons } from "./bottomButtons";
 import { transcription } from "./format";
 import { UsefulDot } from "./icons";
 import { haptic, notify, useBackButton } from "./telegram";
@@ -69,11 +68,6 @@ export function AddWord({ onExit, initialText = "", context, personal = false, o
     }
   }, [busy, draft, onAdded, personal, context]);
 
-  const native = useBottomButtons(
-    busy ? undefined : draft ? { text: "Добавить", onClick: () => void save() } : { text: "Подготовить карточку", onClick: () => void prepare() },
-    !busy && draft ? { text: "Отмена", onClick: () => setDraft(undefined) } : undefined,
-  );
-
   return (
     <List className="word-form">
       {!personal && <h1 className="page-title">Новое слово</h1>}
@@ -125,7 +119,7 @@ export function AddWord({ onExit, initialText = "", context, personal = false, o
         </div>
       )}
 
-      {!native && !busy && (
+      {!busy && (
         <div className="row form-buttons">
           {draft && (
             <Button mode="gray" size="l" stretched onClick={() => setDraft(undefined)}>

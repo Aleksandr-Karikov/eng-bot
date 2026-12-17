@@ -4,7 +4,6 @@ import { AudioButtons } from "./AudioButtons";
 import { Button, Text, Title } from "@telegram-apps/telegram-ui";
 import { animate, motion, useMotionValue, useTransform } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
-import { useBottomButtons } from "./bottomButtons";
 import { transcription } from "./format";
 import { UsefulDot } from "./icons";
 
@@ -55,7 +54,6 @@ export function DeckCard({ word: w, footer, onDecide }: { word: DeckWord; footer
   );
   const know = useCallback(() => fling("know"), [fling]);
   const learn = useCallback(() => fling("learn"), [fling]);
-  const native = useBottomButtons({ text: "Знаю", onClick: know }, { text: "Учу", onClick: learn });
 
   return (
     <div className="deck">
@@ -114,18 +112,16 @@ export function DeckCard({ word: w, footer, onDecide }: { word: DeckWord; footer
       </div>
       <Text className="hint swipe-hint">→ знаю · ← учу · ↑ не для меня</Text>
 
-      {!native && (
-        <div className="actions fixed">
-          <div className="row">
-            <Button mode="gray" size="l" stretched onClick={learn}>
-              Учу
-            </Button>
-            <Button size="l" stretched onClick={know}>
-              Знаю
-            </Button>
-          </div>
+      <div className="actions fixed">
+        <div className="row">
+          <Button mode="gray" size="l" stretched onClick={learn}>
+            Учу
+          </Button>
+          <Button size="l" stretched onClick={know}>
+            Знаю
+          </Button>
         </div>
-      )}
+      </div>
     </div>
   );
 }

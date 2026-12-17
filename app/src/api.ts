@@ -143,6 +143,7 @@ const postRetry = <T>(path: string, body: object = {}) =>
 export interface TodayData {
   me: Me;
   daily: DailyTasksState;
+  recall?: RecallSummary;
   streak: number;
 }
 export const getToday = (signal: AbortSignal) => call<TodayData>("/api/today", { signal });

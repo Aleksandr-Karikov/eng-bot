@@ -34,13 +34,18 @@ function history(db: Db, userId: number) {
 }
 
 // Высшая подтверждённая ступень, а не оценка сегодняшнего знания или уровня языка.
-async function vocabulary(db: Db, userId: number, events: Event[]) {
-  const rank = sql<number>`max(case
+async function vocabulary(db: Db, userId: number, events: Event[], now: Date) {
+  const cutoff = now.getTime() - 7 * DAY;
+  const rank = sql`case
     when ${reviewLogs.stage} in ('sentence', 'app_sentence', 'translate') then 3
     when ${reviewLogs.stage} in ('ru_en', 'app_ru_en', 'cloze', 'app_cloze') then 2
     when ${reviewLogs.stage} in ('en_ru', 'app_en_ru', 'listen', 'app_listen') then 1
-    else 0 end)`;
-  const rows = await db.select({ id: cards.id, term: words.term, rank })
+    else 0 end`;
+  const rows = await db.select({
+    id: cards.id, term: words.term,
+    rank: sql<number>`max(${rank})`,
+    before: sql<number>`max(case when ${reviewLogs.reviewedAt} < ${cutoff} then ${rank} else 0 end)`,
+  })
     .from(cards).innerJoin(words, eq(cards.wordId, words.id))
     .leftJoin(reviewLogs, and(eq(reviewLogs.cardId, cards.id), eq(reviewLogs.userId, userId), inArray(reviewLogs.rating, ["good", "easy"])))
     .where(eq(cards.userId, userId)).groupBy(cards.id, words.term).orderBy(asc(cards.due), asc(cards.id));
@@ -48,7 +53,10 @@ async function vocabulary(db: Db, userId: number, events: Event[]) {
   for (const event of events) {
     if (!event.cardId || event.outcome !== "hit") continue;
     const row = byId.get(event.cardId);
-    if (row) row.rank = Math.max(row.rank, event.kind === "word" ? 3 : 4);
+    if (!row) continue;
+    const level = event.kind === "word" ? 3 : 4;
+    row.rank = Math.max(row.rank, level);
+    if (event.reviewedAt.getTime() < cutoff) row.before = Math.max(row.before, level);
   }
   return rows.filter(row => row.rank > 0);
 }
@@ -115,7 +123,7 @@ export async function personalLesson(db: Db, userId: number, now: Date) {
   const pair = [...contrasts].sort((a, b) => pairScore(a.title) - pairScore(b.title))[0];
   const round = Math.floor(pairs.filter(e => e.skill === pair.title).length / 2);
   const practiced = new Map(events.filter(e => e.cardId).map(e => [e.cardId, e.reviewedAt.getTime()]));
-  const candidates = (await vocabulary(db, userId, events))
+  const candidates = (await vocabulary(db, userId, events, now))
     .filter(c => eligible.has(c.id) && c.rank < 4 && !dialogs.some(d => d.cardId === c.id)
       && now.getTime() - (practiced.get(c.id) ?? 0) >= DAY)
     .sort((a, b) => (practiced.get(a.id) ?? 0) - (practiced.get(b.id) ?? 0) || a.rank - b.rank);
@@ -129,11 +137,19 @@ export async function personalLesson(db: Db, userId: number, now: Date) {
 
 export async function practiceProfile(db: Db, userId: number, now: Date) {
   const events = await history(db, userId);
-  const vocab = await vocabulary(db, userId, events);
+  const vocab = await vocabulary(db, userId, events, now);
   const levels = ["Узнаю", "Вспоминаю", "Использую в задании", "Применяю в диалоге"].map((label, index) => {
     const items = vocab.filter(c => c.rank === index + 1);
     return { label, count: items.length, examples: items.slice(0, 3).map(c => c.term) };
   });
+  // Одна карточка за неделю учитывается один раз, даже если прошла несколько ступеней.
+  const promoted = vocab.filter(c => c.before > 0 && c.rank > c.before);
+  const growth = {
+    added: vocab.filter(c => !c.before).length,
+    promoted: promoted.length,
+    examples: promoted.sort((a, b) => b.rank - a.rank).slice(0, 3)
+      .map(c => ({ term: c.term, from: c.before, to: c.rank })),
+  };
   const remaining = sql<number>`sum(case when ${translationMistakes.streak} < ${TRANSLATION_MISTAKE_STREAK} then 1 else 0 end)`;
   const errors = await db.select({ category: translationMistakes.category, total: count(), remaining }).from(translationMistakes)
     .where(and(eq(translationMistakes.userId, userId), eq(translationMistakes.direction, "ru-en")))
@@ -159,7 +175,7 @@ export async function practiceProfile(db: Db, userId: number, now: Date) {
   const hits = [...checks.values()].filter(e => e.outcome === "hit").length;
   const seconds = mature.reduce((sum, e) => sum + e.seconds, 0);
   return {
-    dialogues, levels, errors, skills: [...skills.values()].sort((a, b) => a.hits / a.tries - b.hits / b.tries),
+    dialogues, levels, growth, errors, skills: [...skills.values()].sort((a, b) => a.hits / a.tries - b.hits / b.tries),
     week: { hits, checked: checks.size, trained: trained.size,
       perTen: seconds >= 600 && checks.size ? Math.round(hits * 6000 / seconds) / 10 : null },
   };

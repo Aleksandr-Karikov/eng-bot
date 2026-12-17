@@ -3,7 +3,6 @@ import { AudioButtons } from "./AudioButtons";
 import { Button, Text } from "@telegram-apps/telegram-ui";
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useBottomButtons } from "./bottomButtons";
 import { exampleTranslation, pictureUrl, wordPictureUrl, type CardAnswer, type Card, type CardView, type VoiceAccent } from "./api";
 import { transcription } from "./format";
 import { IconEye, UsefulDot } from "./icons";
@@ -107,10 +106,6 @@ export function SwipeCard({
     if (withVoice && voice) playAudioIfReady(audioOf(card, voice, preview));
   }, [card, voice, withVoice, preview]);
   const canRate = flipped && !preview;
-  const native = useBottomButtons(
-    canRate ? { text: positiveLabel, onClick: good } : undefined,
-    canRate ? { text: negativeLabel, onClick: again } : undefined,
-  );
 
   return (
     <div className="deck">
@@ -206,8 +201,7 @@ export function SwipeCard({
         </div>
       )}
 
-      {/* Без нативных кнопок (браузер, старый Telegram) — своя панель, закреплённая внизу. */}
-      {!native && canRate && (
+      {canRate && (
         <div className="actions fixed">
           <div className="row">
             <Button mode="gray" size="l" stretched onClick={again}>

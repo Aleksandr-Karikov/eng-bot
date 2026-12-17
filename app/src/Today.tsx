@@ -58,7 +58,7 @@ export function Today({ pending, onMe, onStudy, onSets, onOpen }: {
   onMe: (me: Me) => void;
   onStudy: () => void;
   onSets: (setId?: number) => void;
-  onOpen: (page: Tab | "daily-tasks") => void;
+  onOpen: (page: Tab | "daily-tasks" | "grammar" | "word-guess") => void;
 }) {
   const [data, setData] = useState<TodayData>();
   const [error, setError] = useState<string>();
@@ -92,29 +92,58 @@ export function Today({ pending, onMe, onStudy, onSets, onOpen }: {
     action={<button className="rhythm-button" onClick={() => { setError(undefined); setAttempt(n => n + 1); }}>Попробовать снова</button>} />;
   if (!data || !goal) return <div className="center" role="status" aria-label="Загружаю цель"><Spinner size="l" /></div>;
 
-  const { me, streak, daily } = data;
+  const { me, streak, daily, recall } = data;
   const translation = daily.tasks.find(t => t.id === "translate");
   const ready = me.due.review + me.due.fresh;
   const left = goal.target - goal.progress;
   const empty = me.total === 0;
-  const lead = empty ? "Начни с первого набора слов" : !left ? "Цель на сегодня выполнена" :
+  const complete = !left;
+  const next = complete && daily.tasks.find(t => t.progress < t.target);
+  const lead = empty ? "Начни с первого набора слов" :
     ready ? cardsLeft(left) : me.nextReview ? "Следующее повторение " + me.nextReview : "Все доступные карточки пройдены";
   const label = empty ? "Выбрать слова" : !ready ? "Мой прогресс" :
-    !left ? "Ещё карточки" : goal.progress ? "Продолжить занятие" : "Начать занятие";
+    complete ? "Ещё карточки" : goal.progress ? "Продолжить занятие" : "Начать занятие";
   const action = empty ? () => onSets(me.starterSet?.id) : ready ? onStudy : () => onOpen("progress");
+  const suggestion = next && next.id !== "cards" ? ({
+    translate: { page: "translate", label: "Перейти к переводу" },
+    explain: { page: "word-guess", label: "Объяснить слово" },
+    grammar: { page: "grammar", label: "Заняться грамматикой" },
+  } as const)[next.id] : null;
   return <main className="today-panel">
     <div className="today-heading"><h1>Сегодня</h1><Streak count={streak} /></div>
-    <DayRing value={goal.progress} target={goal.target} />
+    {complete ? <section className="day-summary">
+      <div className="day-finish">
+        <DayRing value={goal.progress} target={goal.target} />
+        <div><h2>{next ? "Цель по карточкам выполнена" : "Все задания выполнены"}</h2>
+          <span>{ready ? "В очереди ещё " + ready : "Карточки на сегодня закончились"}</span>
+        </div>
+      </div>
+      {recall?.today ? <button className="day-records" onClick={() => onOpen("progress")}>
+        <span>Личные рекорды · {recall.today}<IconArrow size={18} /></span>
+        <strong>Вспомнил после перерыва</strong>
+        {recall.highlights.map(({term, days: gap, previous}, i) =>
+          <span key={i} className="recall-word"><span>{term}</span>
+            <b>{previous > 0 && <small>{previous} → </small>}{days(gap)}</b>
+          </span>)}
+      </button> : <div className="day-next">
+        <strong>{next ? "Следующий шаг" : "На сегодня всё"}</strong>
+        <h2>{next ? next.title : "Завтра будет новый план"}</h2>
+      </div>}
+    </section> : <DayRing value={goal.progress} target={goal.target} />}
     <div className="today-plan">
-      <strong>{lead}</strong>
-      <button className="rhythm-button" onClick={action}>{label}<IconArrow /></button>
+      {!complete && <strong>{lead}</strong>}
+      <button className="rhythm-button" onClick={suggestion ? () => onOpen(suggestion.page) : action}>
+        {suggestion?.label ?? label}<IconArrow />
+      </button>
     </div>
     <div className="today-links">
-      <button className="scene-link" onClick={() => onOpen("translate")}>
+      {suggestion?.page === "translate" ? <button className="day-link" onClick={action}>
+        {label}<IconArrow size={18} />
+      </button> : <button className="scene-link" onClick={() => onOpen("translate")}>
         <img src={scene} alt="" />
         <span>Перевод и диалоги<small>{translation ? `Переводы за день · ${translation.progress} из ${translation.target}` : "Личная тренировка"}</small></span>
         <IconArrow size={18} />
-      </button>
+      </button>}
       <button className="day-link" onClick={() => onOpen("daily-tasks")}>
         Задания на день
         <span>{daily.tasks.filter(t => t.progress >= t.target).length} из {daily.tasks.length}</span>

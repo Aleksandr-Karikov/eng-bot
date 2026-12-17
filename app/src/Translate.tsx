@@ -1,9 +1,10 @@
-import { Button, Placeholder, Spinner, Text, Textarea, Title } from "@telegram-apps/telegram-ui";
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { Button, Placeholder, Spinner, Text, Title } from "@telegram-apps/telegram-ui";
+import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
 import type { AppTranslation, AppTranslationResult } from "../../src/app/translate";
 import type { TranslationDirection } from "../../src/llm/tutor";
 import { answerAppTranslation, ApiError, getAppTranslation, startAppTranslation } from "./api";
 import { LanguageFixes } from "./LanguageFixes";
+import { useTypeKeyboard } from "./useTypeKeyboard";
 import { useBackButton } from "./telegram";
 import { IconBook, IconCheck, IconChevronDown, IconMic } from "./icons";
 import { RebuildPhrase } from "./RebuildPhrase";
@@ -89,6 +90,7 @@ function selectedVocabulary(): VocabularyDraft | undefined {
 }
 
 export type TranslationSession = {
+  position?: { id: string; top: number; expanded: boolean };
   draft?: { id: string; text: string };
   pending?: ReturnType<typeof getAppTranslation>;
 };
@@ -105,6 +107,23 @@ export function TranslateScreen({ onExit, sessionRef }: {
   const [saved, setSaved] = useState<string>();
   const selectionAtPress = useRef<VocabularyDraft>();
   const [view, setView] = useState<View>("exercise");
+  const editing = Boolean(exercise && !exercise.result && !adding);
+  const { input, deck, keyboardOpen } = useTypeKeyboard(editing);
+  const more = useRef<HTMLDetailsElement>(null);
+  const id = exercise?.id;
+  useLayoutEffect(() => {
+    if (!editing || !id) return;
+    const session = sessionRef.current;
+    const details = more.current;
+    if (session.position?.id === id) {
+      if (details) details.open = session.position.expanded;
+      window.scrollTo(0, session.position.top);
+    }
+    return () => {
+      session.position = { id, top: window.scrollY, expanded: Boolean(details?.open) };
+    };
+  }, [editing, id, sessionRef]);
+
   const show = (next: View) => {
     setView(next);
     window.scrollTo(0, 0);
@@ -223,7 +242,7 @@ export function TranslateScreen({ onExit, sessionRef }: {
   );
 
   return (
-    <div className="screen preview word-guess translate-screen">
+    <div ref={deck} className={`screen preview word-guess translate-screen${editing ? " translating" : ""}${keyboardOpen ? " type-deck keyboard-open" : ""}`}>
       <Title Component="h1" level="2" weight="2">{personal ? "Личная тренировка" : lesson ? "Мини-урок" : "Перевод"}</Title>
       {!exercise && (
         <>
@@ -242,18 +261,30 @@ export function TranslateScreen({ onExit, sessionRef }: {
       {!lesson && directions}
       {lesson && <div className="lesson-progress">
         <div className="practice-caption" role="status">Задание {lesson.number} из {lesson.total}
-          {!line && !exercise?.contrast && exercise && <span>{DIFFICULTY[exercise.difficulty]} · {exercise.difficulty}/4</span>}
+          {!line && !exercise?.contrast && exercise && <span>Уровень {exercise.difficulty}/4 · {DIFFICULTY[exercise.difficulty]}</span>}
         </div>
         <progress value={lesson.number - (result ? 0 : 1)} max={lesson.total} aria-label="Выполнено заданий" />
       </div>}
-      {intro && !result && (
-        <section className="word-guess-target lesson-intro" aria-label="Как сказать">
-          <Text weight="2">{intro.title}</Text>
-          <Title Component="h2" level="2" weight="2" className="word-guess-phrase" lang="en">{intro.phrase}…</Title>
-          <Text>{intro.tip}</Text>
-          {intro.examples.map(pair => <div key={pair.en}>
-            <Text lang="en">{pair.en}</Text> <Text className="hint">{pair.ru}</Text>
-          </div>)}
+      {exercise && intro && !result && (
+        <section key={`tip-${exercise.id}`} className="phrase-tip" aria-label="Как сказать">
+          <h2 lang="en">{intro.phrase}…
+            <svg aria-hidden="true" viewBox="0 0 70 28" fill="none">
+              <circle cx="43" cy="12" r="10" fill="#ffb360" />
+              <path d="M3 25 25 12l18 9 14-7 12 11Z" fill="var(--mint)" />
+              <path d="M1 25 14 19l17 3 19-8 19 11Z" fill="currentColor" />
+              <path d="M10 6q3 0 4 3 1-3 4-3m3-3q2 0 3 2 1-2 3-2" stroke="currentColor" strokeLinecap="round" />
+            </svg>
+          </h2>
+          <span lang="en">{intro.examples[0]?.en}</span>
+          <span className="hint">{intro.examples[0]?.ru}</span>
+          <details className="practice-details" ref={more}>
+            <summary>Как использовать<IconChevronDown size={16} /></summary>
+            <strong>{intro.title}</strong>
+            <p>{intro.tip}</p>
+            {intro.examples.slice(1).map(pair => <div key={pair.en}>
+              <span lang="en">{pair.en}</span> <span className="hint">{pair.ru}</span>
+            </div>)}
+          </details>
         </section>
       )}
       {error && <Text className="danger" role="alert">{error}</Text>}
@@ -262,7 +293,7 @@ export function TranslateScreen({ onExit, sessionRef }: {
           {line && !result && <img className="story-view compact" src={scene} alt="" />}
           <section className={line ? "word-guess-target dialogue-scene" : "word-guess-target"} aria-label={line ? "Диалог" : "Предложение для перевода"}>
             {line && <Text className="dialogue-line" lang="en">{line}</Text>}
-            {!result && <span className="practice-caption">{line ? "Ответь по-английски своими словами" : intro ? "Теперь попробуй сам" :
+            {!result && <span className="practice-caption">{line ? "Ответь по-английски своими словами" : intro ? "Теперь скажи по-английски" :
               lang === "en" ? "Переведи на английский" : "Переведи на русский"}</span>}
             {!lesson && !result && <span className="practice-caption">{DIFFICULTY[exercise.difficulty]} · {exercise.difficulty}/4</span>}
             <Text weight="2" lang={lang === "en" ? "ru" : "en"} data-vocabulary-source={lang === "ru" && result ? "" : undefined}>{exercise.source}</Text>
@@ -327,11 +358,11 @@ export function TranslateScreen({ onExit, sessionRef }: {
               </div>
             </div>
           ) : (
-            <form className="actions" onSubmit={(event) => {
+            <form className="actions translation-entry" onSubmit={(event) => {
               event.preventDefault();
               if (answer.trim()) void run(() => answerAppTranslation(exercise.id, answer.trim()));
             }}>
-              <Textarea aria-label={line ? "Твоя реплика" : "Твой перевод"} lang={lang} placeholder={line ? "Напиши ответ" : "Напиши свой перевод"}
+              <textarea ref={input} rows={2} aria-label={line ? "Твоя реплика" : "Твой перевод"} lang={lang} placeholder={line ? "Напиши ответ" : "Напиши свой перевод"}
                 value={answer} readOnly={busy} maxLength={600} onChange={(event) => {
                   sessionRef.current.draft = { id: exercise.id, text: event.target.value };
                   setAnswer(event.target.value);

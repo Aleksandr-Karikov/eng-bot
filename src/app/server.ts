@@ -66,12 +66,13 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
     c.header("Cache-Control", "no-store");
     const user = c.get("user");
     const now = deps.now();
-    const [me, daily, stats] = await Promise.all([
+    const [me, daily, stats, recall] = await Promise.all([
       appMe(deps, user),
       dailyTasks(deps.db, user, now),
       personalStats(deps.db, user, now),
+      recallSummary(deps.db, user, now),
     ]);
-    return c.json({ me, daily, streak: stats.streak });
+    return c.json({ me, daily, streak: stats.streak, recall });
   });
   app.get("/api/assessment", (c) => c.json(assessmentItems()));
   app.get("/api/assessment/audio/:id", async (c) => {

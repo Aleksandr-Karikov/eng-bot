@@ -81,7 +81,7 @@ body {
 .card > .stamp-know { left: 16px; }
 .card > .stamp-forgot { right: 16px; }
 
-/* Своя панель кнопок (когда нет нативных): закреплена над вкладками, карточка прокручивается над ней. */
+/* Панель оценки закреплена внизу, карточка прокручивается над ней. */
 .actions.fixed {
   position: fixed;
   left: 0;
@@ -515,6 +515,7 @@ body {
 .section-head .hint { font-size: 13px; }
 /* Меню в углу вместо стопки кнопок: навигация нужна реже, чем место для карточки. */
 .app-shell {
+  position: relative;
   --menu-target: 44px;
   --menu-clearance: calc(var(--menu-target) + 8px);
   min-height: 100%;
@@ -524,7 +525,7 @@ body {
 .learn-page:not([hidden]) { display: flex; flex-direction: column; flex: 1; }
 .learn-page > .screen, .app-shell > .screen, .app-shell > .center { min-height: 0; flex: 1; }
 .floating-menu {
-  position: fixed;
+  position: absolute;
   top: max(8px, env(safe-area-inset-top));
   right: max(16px, env(safe-area-inset-right));
   z-index: 11;
@@ -832,16 +833,3 @@ body {
 .skill-row { display: flex; justify-content: space-between; gap: 12px; }
 .skill-row b { flex: none; font-variant-numeric: tabular-nums; }
 .skill-focus { display: grid; gap: 2px; }
-.skill-levels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.skill-levels > div {
-  padding: 10px 12px;
-  display: grid;
-  gap: 2px;
-  background: var(--tg-theme-secondary-bg-color, #f1f1f4);
-  border-radius: 12px;
-  font-size: 13px;
-}
-.skill-levels b { font-size: 21px; line-height: 1.15; }
-.skill-levels > div:last-child { color: var(--tg-theme-accent-text-color, #1974c1); }
-
-@media (min-width: 550px) { .skill-levels { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
