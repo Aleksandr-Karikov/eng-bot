@@ -526,6 +526,13 @@
       "when": 1797385408782,
       "tag": "0074_mature_the_fury",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "6",
+      "when": 1797475004208,
+      "tag": "0075_icy_the_hunter",
+      "breakpoints": true
     }
   ]
 }

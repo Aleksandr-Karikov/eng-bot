@@ -71,6 +71,7 @@ it("practises a saved phrase, measures both groups after a week and keeps valid 
   const early = await next(duplicateContext.id);
   expect(generate).toHaveBeenLastCalledWith(expect.objectContaining({ recall: { term: extra, translation: "закончить на сегодня" }, avoid: expect.arrayContaining([context]) }));
   expect(buildTranslationTaskPrompt(generate.mock.lastCall![0])).toContain("Для проверки памяти");
+  expect(generate.mock.lastCall?.[0].practice).toEqual({ direction: "ru-en", difficulty: early.difficulty });
   expect(early).not.toHaveProperty("recall");
   expect(early.source).not.toContain(extra);
   check.mockResolvedValueOnce({ correct: true, fixes: [], corrected: "", natural: "", usedWord: false, verdict: "Верно." });

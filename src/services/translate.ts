@@ -1,8 +1,8 @@
-import { and, eq, inArray, lt, ne, or, isNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, inArray, lt, ne, or, isNull } from "drizzle-orm";
 import { State } from "ts-fsrs";
 import type { Db } from "../db/client";
-import { cards, translationAttempts, words } from "../db/schema";
-import type { TranslationInput } from "../llm/tutor";
+import { cards, translationAttempts, type TranslationDifficulty, words } from "../db/schema";
+import type { TranslationDirection, TranslationInput } from "../llm/tutor";
 import { mistakeProfile, recentMistakes } from "./mistakes";
 import { LEARNED_STABILITY_DAYS } from "./stats";
 import { learningSelection } from "./learning";
@@ -10,8 +10,42 @@ import { learningSelection } from "./learning";
 const TOPICS = 4;
 const WORDS = 6;
 
-export async function recordTranslationAttempt(db: Db, userId: number, correct: boolean, now: Date): Promise<void> {
-  await db.insert(translationAttempts).values({ userId, correct, reviewedAt: now });
+// Новые ответы идут первыми. После перехода на другую ступень серия начинается заново.
+function adjust(level: TranslationDifficulty, history: boolean[]): TranslationDifficulty {
+  const wins = history.filter(Boolean).length;
+  if (history[0] && wins >= 4) return level === 1 ? 2 : level === 2 ? 3 : 4;
+  if (history[0] === false && (history[1] === false || history.length - wins >= 3)) {
+    return level === 4 ? 3 : level === 3 ? 2 : 1;
+  }
+  return level;
+}
+
+export async function translationPace(db: Db, userId: number, direction: TranslationDirection) {
+  const rows = await db.select({ level: translationAttempts.difficulty, correct: translationAttempts.correct })
+    .from(translationAttempts).where(and(
+      eq(translationAttempts.userId, userId), eq(translationAttempts.direction, direction),
+      isNotNull(translationAttempts.difficulty),
+    )).orderBy(desc(translationAttempts.id)).limit(5);
+  const last = rows[0]?.level ?? 2;
+  const history: boolean[] = [];
+  for (const row of rows) {
+    if (row.level !== last) break;
+    history.push(row.correct);
+  }
+  const difficulty = adjust(last, history);
+  // Бот может заранее готовить задание, только если ответ не изменит сложность.
+  const recent = difficulty === last ? history.slice(0, 4) : [];
+  const canChange = [true, false].some(correct => adjust(difficulty, [correct, ...recent]) !== difficulty);
+  return { difficulty, canChange };
+}
+
+export async function recordTranslationAttempt(db: Db, userId: number, correct: boolean, now: Date,
+  direction?: TranslationDirection, difficulty?: TranslationDifficulty): Promise<void> {
+  // За время открытого задания ученик мог перейти на другую ступень в чате или Mini App.
+  const current = direction && difficulty && (await translationPace(db, userId, direction)).difficulty;
+  await db.insert(translationAttempts).values({
+    userId, correct, reviewedAt: now, direction, difficulty: current === difficulty ? difficulty : null,
+  });
 }
 
 export interface TranslationMaterial extends TranslationInput {

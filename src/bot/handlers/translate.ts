@@ -4,28 +4,32 @@ import type { Bot } from "grammy";
 import type { TranslationReview } from "../../llm/tutor";
 import { recordDrillAnswer, recordMistakes } from "../../services/mistakes";
 import { answerCard, getDueItemByCard } from "../../services/review";
-import { recordTranslationAttempt, translationMaterial } from "../../services/translate";
+import { recordTranslationAttempt, translationMaterial, translationPace } from "../../services/translate";
 import { background, HTML, type BotContext, type Deps } from "../context";
 import { translateKeyboard, translatePauseKeyboard } from "../keyboards";
 import { drillProgressText, esc, translateDoneText, translateResultText, translateTaskText } from "../texts";
 import { RECENT_TASKS, type ActiveTask, type TranslateSession } from "../translations";
 import { allowQuota } from "./quota";
 
-async function makeTask(deps: Deps, userId: number, session: TranslateSession): Promise<ActiveTask | undefined> {
+async function makeTask(deps: Deps, userId: number, session: TranslateSession, difficulty: ActiveTask["difficulty"]): Promise<ActiveTask> {
   const material = await translationMaterial(deps.db, userId, deps.now(), deps.random, session.recent);
-  const task = await deps.tutor.translationTask(material);
-  return { ...task, card: task.word ? material.cardByTerm.get(task.word.toLowerCase()) : undefined };
+  const task = await deps.tutor.translationTask({ ...material, practice: { direction: "ru-en", difficulty } });
+  return { ...task, difficulty, card: task.word ? material.cardByTerm.get(task.word.toLowerCase()) : undefined };
 }
 
-/** Следующее задание: заранее подготовленное или свежее; сразу начинаем готовить ещё одно. */
+/** Готовим следующее задание заранее, если текущий ответ не может сменить ступень. */
 /** lead — короткий итог прошлого ответа («✅ Верно: …») в начале сообщения с новым заданием. */
 async function sendNext(ctx: BotContext, deps: Deps, session: TranslateSession, lead?: string): Promise<void> {
   session.paused = false;
-  await ctx.replyWithChatAction("typing").catch(() => {});
-  let task: ActiveTask | undefined;
   session.preparing = true;
+  await ctx.replyWithChatAction("typing").catch(() => {});
+  let task: ActiveTask;
+  let prefetch: boolean;
   try {
-    task = (await session.next?.catch(() => undefined)) ?? (await makeTask(deps, ctx.user.id, session));
+    const pace = await translationPace(deps.db, ctx.user.id, "ru-en");
+    const prepared = await session.next;
+    task = prepared?.difficulty === pace.difficulty ? prepared : await makeTask(deps, ctx.user.id, session, pace.difficulty);
+    prefetch = !pace.canChange;
   } catch (err) {
     session.preparing = false;
     console.error("Translation task failed", err);
@@ -34,13 +38,13 @@ async function sendNext(ctx: BotContext, deps: Deps, session: TranslateSession, 
     return void (await ctx.reply("Не получилось придумать предложение 😔 Попробуй ещё раз — /translate"));
   }
   session.preparing = false;
-  if (!task || deps.translations.get(ctx.user.id) !== session) return;
+  if (deps.translations.get(ctx.user.id) !== session) return;
   session.task = task;
   session.recent = [...session.recent, task.ru].slice(-RECENT_TASKS);
-  session.next = makeTask(deps, ctx.user.id, session).catch((err) => {
+  session.next = prefetch ? makeTask(deps, ctx.user.id, session, task.difficulty).catch((err) => {
     console.error("Translation prefetch failed", err);
     return undefined;
-  });
+  }) : undefined;
   const text = translateTaskText(task.ru);
   const sent = await ctx.reply(lead ? `${lead}\n\n${text}` : text, { ...HTML, reply_markup: translateKeyboard() });
   session.taskMessageId = sent.message_id;
@@ -48,6 +52,7 @@ async function sendNext(ctx: BotContext, deps: Deps, session: TranslateSession, 
 
 /** Разбор, который стоит прочитать: следующее предложение — по «▶ Дальше», а не сразу под ним. */
 async function pause(ctx: BotContext, session: TranslateSession, text: string): Promise<void> {
+  session.preparing = false;
   session.paused = true;
   await ctx.reply(text, { ...HTML, reply_markup: translatePauseKeyboard() });
 }
@@ -68,7 +73,7 @@ async function checkAnswer(ctx: BotContext, deps: Deps, session: TranslateSessio
   session.done++;
   if (review.correct) session.correct++;
   const now = deps.now();
-  await recordTranslationAttempt(deps.db, ctx.user.id, review.correct, now);
+  await recordTranslationAttempt(deps.db, ctx.user.id, review.correct, now, "ru-en", task.difficulty);
   const real = review.fixes.filter((f) => !f.slip);
   await recordMistakes(deps.db, ctx.user.id, real, now);
   const progress = task.topic
@@ -115,8 +120,9 @@ export function registerTranslate(bot: Bot<BotContext>, deps: Deps): void {
     const session = deps.translations.get(ctx.user.id);
     const task = session?.task;
     if (!session || !task) return void (await ctx.answerCallbackQuery({ text: "Тренировка уже закончилась — /translate" }));
-    await ctx.answerCallbackQuery();
     session.task = undefined;
+    session.preparing = true;
+    await ctx.answerCallbackQuery().catch(() => {});
     await ctx.editMessageReplyMarkup().catch(() => {});
     await pause(ctx, session, `🤷 Можно так:\n<b>${esc(task.en)}</b>`);
   });
@@ -141,6 +147,8 @@ export function registerTranslate(bot: Bot<BotContext>, deps: Deps): void {
     if (!task && (session.preparing || session.next)) return void (await ctx.reply("Секунду, готовлю следующее предложение…"));
     if (!task) return next();
     session.task = undefined;
+    // На границе ступеней предзагрузки нет. Защищаем второе сообщение от попадания в словарь.
+    session.preparing = true;
     // Ответили — «🤷 Не знаю» и «⏹» у задания больше не нужны (⏹ есть и под разбором, и под следующим).
     if (session.taskMessageId !== undefined) void ctx.api.editMessageReplyMarkup(session.chatId, session.taskMessageId).catch(() => {});
     session.lastAt = Date.now();

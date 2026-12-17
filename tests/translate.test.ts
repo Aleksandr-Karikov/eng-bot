@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { cards, mistakes, reviewLogs, translationAttempts } from "../src/db/schema";
 import type { ExerciseTutor, TranslationInput, TranslationReview, TranslationTask } from "../src/llm/tutor";
 import { buildTranslationTaskPrompt } from "../src/llm/tutor";
+import { recordTranslationAttempt } from "../src/services/translate";
 import { recordMistakes } from "../src/services/mistakes";
 import { createRoom } from "../src/services/rooms";
 import { updateUser } from "../src/services/users";
@@ -104,6 +105,26 @@ describe("🇷🇺→🇬🇧 /translate", () => {
     await vi.waitFor(() => expect(sent(h).some((t) => t.includes("Это окупится"))).toBe(true));
     await h.bot.handleUpdate(h.callback(100, buttonData(h.calls, "⏹ Хватит")));
     expect(sent(h).at(-1)).toContain("Ок, в другой раз");
+  });
+
+  it("uses the shared difficulty immediately after a promotion instead of prefetching an easier task", async () => {
+    const review = { correct: true, fixes: [], corrected: "", natural: "", usedWord: false, verdict: "" };
+    const { h, user, translationTask, reviewTranslation, enrich } = await setup(review);
+    let resolve!: (value: TranslationReview) => void;
+    reviewTranslation.mockImplementationOnce(() => new Promise<TranslationReview>(done => { resolve = done; }));
+    for (let i = 0; i < 3; i++) await recordTranslationAttempt(h.db, user.id, true, T0, "ru-en", 2);
+    await h.bot.handleUpdate(h.message(100, "/translate"));
+    await vi.waitFor(() => expect(sent(h).some(t => t.includes("Мы немного опаздываем"))).toBe(true));
+    expect(translationTask).toHaveBeenCalledTimes(1);
+    expect(translationTask.mock.calls[0][0].practice?.difficulty).toBe(2);
+    await h.bot.handleUpdate(h.message(100, "We are running late, start without us."));
+    await vi.waitFor(() => expect(reviewTranslation).toHaveBeenCalledTimes(1));
+    await h.bot.handleUpdate(h.message(100, "Another answer"));
+    expect(sent(h).at(-1)).toContain("готовлю следующее");
+    expect(enrich).not.toHaveBeenCalled();
+    resolve(review);
+    await vi.waitFor(() => expect(sent(h).some(t => t.includes("Это окупится"))).toBe(true));
+    expect(translationTask.mock.calls[1][0].practice).toEqual({ direction: "ru-en", difficulty: 3 });
   });
 
   it("the prompt asks for one topic and a word only if it fits naturally", () => {

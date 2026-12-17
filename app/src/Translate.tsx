@@ -18,6 +18,13 @@ const RECALL_RESULT = {
   shown: "Выражение из твоего словаря",
 };
 
+const DIFFICULTY = {
+  1: "Короткие фразы",
+  2: "Повседневная речь",
+  3: "Связная речь",
+  4: "Оттенки смысла",
+};
+
 const CHECK_TEXT = {
   applied: "вспомнил без подсказки.",
   alternative: "ты перевёл верно другими словами. Попробуй эту фразу в следующий раз.",
@@ -151,6 +158,7 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
         <>
           <section className="word-guess-target" aria-label="Предложение для перевода">
             <Text className="hint">{result ? "Задание" : intro ? "Теперь попробуй сам" : "Переведи"}</Text>
+            <Text className="word-guess-phrase">Сложность {exercise.difficulty}/4 · {DIFFICULTY[exercise.difficulty]}</Text>
             <Text weight="2" lang={lang === "en" ? "ru" : "en"} data-vocabulary-source={lang === "ru" && result ? "" : undefined}>{exercise.source}</Text>
           </section>
           {result ? (

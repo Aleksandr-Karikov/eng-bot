@@ -265,12 +265,20 @@ export const studyActivities = sqliteTable("study_activities", {
   energyDeci: integer("energy_deci").notNull(),
 }, (t) => [index("study_activities_user_day_idx").on(t.userId, t.day)]);
 
+export type TranslationDifficulty = 1 | 2 | 3 | 4;
+
 export const translationAttempts = sqliteTable("translation_attempts", {
+  // У старых переводов нет направления. У задания с подсказкой нет самостоятельной оценки.
+  direction: text("direction", { enum: ["ru-en", "en-ru"] }),
+  difficulty: integer("difficulty").$type<TranslationDifficulty>(),
   id: integer("id").primaryKey({ autoIncrement: true }),
   userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   correct: integer("correct", { mode: "boolean" }).notNull(),
   reviewedAt: integer("reviewed_at", { mode: "timestamp_ms" }).notNull(),
-}, (t) => [index("translation_attempts_user_time_idx").on(t.userId, t.reviewedAt)]);
+}, (t) => [
+  index("translation_attempts_user_time_idx").on(t.userId, t.reviewedAt),
+  index("translation_attempts_user_direction_idx").on(t.userId, t.direction, t.id),
+]);
 
 export const phraseRecalls = sqliteTable("phrase_recalls", {
   id: text("id").primaryKey(),

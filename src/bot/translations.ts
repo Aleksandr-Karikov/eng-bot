@@ -1,7 +1,9 @@
+import type { TranslationDifficulty } from "../db/schema";
 import type { TranslationTask } from "../llm/tutor";
 
 /** Задание тренажёра перевода с карточкой слова, которое в нём ожидается. */
 export interface ActiveTask extends TranslationTask {
+  difficulty: TranslationDifficulty;
   card?: { cardId: number; wordId: number };
 }
 
@@ -11,7 +13,7 @@ export interface TranslateSession {
   task?: ActiveTask;
   /** Следующее задание готовится, пока человек переводит текущее. */
   next?: Promise<ActiveTask | undefined>;
-  /** Задание прямо сейчас готовится (первое или после ответа). */
+  /** Проверяем ответ или готовим следующее задание. */
   preparing?: boolean;
   /** Под разбором ответа ждём «▶ Дальше» — следующее предложение придёт по кнопке. */
   paused?: boolean;

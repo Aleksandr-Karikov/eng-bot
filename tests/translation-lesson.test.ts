@@ -74,6 +74,7 @@ it("teaches a phrase, revisits a mistake after two tasks and checks independent 
     current = step;
   }
   const quick = await next(current.id, "continue");
+  expect(generate.mock.lastCall?.[0].practice).toEqual({ direction: "ru-en", difficulty: quick.difficulty });
   expect(generate.mock.lastCall?.[0].mistake).toMatchObject({ wrong: "I can", right: "I might" });
   expect(JSON.stringify(quick)).not.toContain("I might");
   expect((await answer(quick.id, "I might be late today.")).result?.mistakePractice).toMatchObject({ streak: 1 });
@@ -151,4 +152,44 @@ it("revisits a reverse translation in free practice before ten minutes and keeps
   expect(generate.mock.lastCall?.[0].mistake).toMatchObject({ direction: "en-ru", right: "на самом деле" });
   expect((await answer(step.id, "Фактически.")).result?.mistakePractice).toMatchObject({ correct: false, streak: 0 });
   expect(await db.select().from(translationMistakes)).toMatchObject([{ streak: 0, dueAt: at(10 * MIN) }]);
+});
+
+it("adapts the next task from independent attempts across sessions, separately by direction", async () => {
+  const { db, next, answer, grade, generate, request } = await setup();
+  const intro = await next(undefined, "start");
+  await answer(intro.id, "I might be ten minutes late.");
+  expect(await db.select().from(translationAttempts)).toMatchObject([{ direction: "ru-en", difficulty: null }]);
+  let step = await next(intro.id, "continue");
+  for (let i = 0; i < 3; i++) {
+    expect(step.difficulty).toBe(2);
+    await answer(step.id, "Yes.");
+    await answer(step.id, "Yes.");
+    step = await next(step.id);
+  }
+  expect(step.difficulty).toBe(2);
+  await answer(step.id);
+  step = await next(step.id);
+  grade.mockRejectedValueOnce(new Error("offline"));
+  expect((await request({ id: step.id, answer: "Yes." }, 100, "/answer")).status).toBe(503);
+  expect(await db.select().from(translationAttempts)).toHaveLength(4);
+  await answer(step.id, "Yes.");
+  vi.advanceTimersByTime(31 * MIN);
+  const harder = await next();
+  expect(harder.difficulty).toBe(3);
+  expect(generate.mock.lastCall?.[0].practice).toEqual({ direction: "ru-en", difficulty: 3 });
+  const reverse = await next(harder.id, undefined, "en-ru");
+  expect(reverse.difficulty).toBe(2);
+  expect(generate.mock.lastCall?.[0].practice).toEqual({ direction: "en-ru", difficulty: 2 });
+  const lesson = await next(reverse.id, "start");
+  expect(lesson.difficulty).toBe(3);
+  expect(lesson.source).toContain("пробка");
+  await answer(lesson.id, "I can.");
+  const ordinary = await next(lesson.id, "continue");
+  await answer(ordinary.id, "I can.");
+  const another = await next(ordinary.id, "continue");
+  expect(another.difficulty).toBe(3);
+  await answer(another.id, "I can.");
+  const check = await next(another.id, "continue");
+  expect(check.difficulty).toBe(2);
+  expect(check.source).toBe("Возможно, я поеду туда завтра.");
 });
