@@ -1,3 +1,5 @@
+import { contrastTask } from "./practice-contrasts";
+import type { PracticePlan } from "./personal-practice";
 import type { TranslationDifficulty } from "../db/schema";
 import type { TranslationReview, TranslationTask } from "../llm/tutor";
 
@@ -9,7 +11,7 @@ type Pattern = {
 };
 
 // Оба задания заранее известны только серверу. Проверка допускает и другие верные переводы.
-const patterns: Pattern[] = [
+export const patterns: Pattern[] = [
   {
     title: "Предупредить, что планы могут измениться", phrase: "I might",
     tip: "Когда ещё не уверен, скажи I might и добавь глагол без to.",
@@ -222,7 +224,7 @@ export class TranslationLesson {
   private check?: Check;
   private readonly fixes = new Map<number, { wrong: string; right: string; applied: boolean }>();
 
-  constructor(readonly index: number) {
+  constructor(readonly index: number, readonly plan?: PracticePlan) {
     this.pattern = patterns[index];
   }
 
@@ -230,18 +232,42 @@ export class TranslationLesson {
     return new TranslationLesson(previous === undefined ? Math.floor(random() * patterns.length) : (previous + 1) % patterns.length);
   }
 
-  get done() { return this.completed === LENGTH; }
+  private get total() { return this.plan ? 8 : LENGTH; }
+  get done() { return this.completed === this.total; }
+  get stage() {
+    if (!this.plan) return;
+    return (["dialogue", "first", "review", "intro", "second", "repeat", "word", "check"] as const)[this.completed];
+  }
+  get dialogue() {
+    if (this.stage === "dialogue") return this.plan?.dialogs[0];
+    if (this.stage === "repeat") return this.plan?.dialogs[1];
+  }
+  get contrast() {
+    if (this.stage === "first" || this.stage === "second") return this.plan?.pair;
+  }
+  get phrase() { return this.pattern.phrase; }
+  isCheck(task: TranslationTask) {
+    return task.word === this.phrase && this.reservedSources.includes(task.ru);
+  }
 
   step() {
     const { title, phrase, tip, examples } = this.pattern;
     return {
-      number: this.completed + 1, total: LENGTH,
-      intro: this.completed === 0 ? { title, phrase, tip, examples } : undefined,
+      number: this.completed + 1, total: this.total,
+      personal: this.plan ? true : undefined,
+      intro: (this.plan ? this.stage === "intro" : this.completed === 0) ? { title, phrase, tip, examples } : undefined,
     };
   }
 
   task(quickDue: boolean, difficulty: TranslationDifficulty): TranslationTask | undefined {
     const { guided, check, phrase } = this.pattern;
+    if (this.plan) {
+      if (this.contrast) return contrastTask(this.contrast, this.plan.round, this.stage === "second");
+      if (this.stage === "intro" || this.stage === "check") {
+        return { ...(this.stage === "intro" ? guided : check)[difficulty], word: phrase, topic: "" };
+      }
+      return;
+    }
     // После двух других заданий уступаем место срочному повтору, но оставляем проверку в уроке.
     const ready = !this.check && this.completed >= 3 && (!quickDue || this.completed === LENGTH - 1);
     const pair = this.completed === 0 ? guided[difficulty] : ready ? check[difficulty] : undefined;
@@ -251,7 +277,7 @@ export class TranslationLesson {
   get reservedSources() { return Object.values(this.pattern.check).map(pair => pair.ru); }
 
   finish(task: TranslationTask, review: TranslationReview | undefined, saved: Fix[], practice?: Fix & { applied: boolean }) {
-    if (task.word === this.pattern.phrase && this.reservedSources.includes(task.ru)) {
+    if (this.isCheck(task)) {
       this.check = !review ? "skipped" : !review.correct ? "missed"
         : review.usedWord === true ? "applied" : "alternative";
     }

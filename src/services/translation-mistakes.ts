@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lt, lte } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, lte, desc, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { translationMistakes } from "../db/schema";
 import type { TranslationDirection, TranslationReview } from "../llm/tutor";
@@ -45,11 +45,12 @@ export async function quickTranslationMistake(db: Db, userId: number, direction:
   return mistake;
 }
 
-export async function dueTranslationMistake(db: Db, userId: number, direction: TranslationDirection, now: Date) {
+export async function dueTranslationMistake(db: Db, userId: number, direction: TranslationDirection, now: Date, prioritizeTopic = false) {
+  const priority = prioritizeTopic ? [desc(sql`count(*) over (partition by ${translationMistakes.category})`)] : [];
   const [mistake] = await db.select().from(translationMistakes).where(and(
     eq(translationMistakes.userId, userId), eq(translationMistakes.direction, direction),
     lt(translationMistakes.streak, TRANSLATION_MISTAKE_STREAK), lte(translationMistakes.dueAt, now),
-  )).orderBy(asc(translationMistakes.dueAt), asc(translationMistakes.id)).limit(1);
+  )).orderBy(...priority, asc(translationMistakes.dueAt), asc(translationMistakes.id)).limit(1);
   return mistake;
 }
 

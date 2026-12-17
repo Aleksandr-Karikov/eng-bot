@@ -1152,3 +1152,5 @@ body {
 .lesson-intro { gap: 10px; }
 .lesson-intro h2 { margin: 0; }
 .lesson-intro > div { display: grid; gap: 2px; }
+
+.lesson-intro audio { width: 100%; min-width: 0; }

@@ -215,6 +215,7 @@ export interface StoryDraft {
 export interface SentenceReview extends CheckResult {
   /** Слово употреблено в нужном значении и уместно (форма может быть любой). */
   usesWord: boolean;
+  appropriate?: boolean;
   /** Одно-два предложения по-русски: как употреблено слово и что не так, если не так. */
   verdict: string;
   followUp?: DialogueTurn;
@@ -229,7 +230,7 @@ export interface SentenceInput {
   translation: string;
   explanation: string;
   answer: string;
-  dialogue?: { line: string; previous?: { line: string; answer: string }; askAgain?: boolean };
+  dialogue?: { line: string; previous?: { line: string; answer: string }; askAgain?: boolean; situation?: string };
 }
 
 /** Вопрос «работы над ошибками»: предложение с пропуском и варианты, правильный — options[correct]. */
@@ -446,7 +447,9 @@ export function buildSentencePrompt(input: SentenceInput, lang: Language = EN): 
     `Русскоязычный человек учит ${lang.stem}ое слово или фразу "${input.term}" — ${input.translation}.`,
     input.explanation ? `Смысл: ${input.explanation}` : "",
     ...(dialogue ? [
-      "Ученик отвечает собеседнику с указанным целевым выражением. Перевод доступен в подсказке.",
+      dialogue.situation
+        ? `Ученик не знает целевого выражения. Ситуация: ${JSON.stringify(dialogue.situation)}. Уместная реплика другими словами тоже верна. Добавь в JSON appropriate (boolean) — отвечает ли ученик по смыслу, независимо от выбора слов.`
+        : "Ученик отвечает собеседнику с указанным целевым выражением. Перевод доступен в подсказке.",
       dialogue.previous ? `Предыдущий обмен репликами: ${JSON.stringify(dialogue.previous)}` : "",
       `Собеседник: ${JSON.stringify(dialogue.line)}`,
       "Ответ ученика:",
@@ -458,7 +461,9 @@ export function buildSentencePrompt(input: SentenceInput, lang: Language = EN): 
     "verdict — 1–2 коротких предложения по-русски: как употреблено слово; если неверно — почему и как правильно.",
     ...(dialogue ? [
       "Ответ должен подходить к реплике собеседника. Фраза с целевым словом на постороннюю тему не засчитывается. Принимай любые уместные формы целевого выражения.",
-      "Если ученик ответил по смыслу другой фразой, признай, что ответ подходит к ситуации, и предложи попробовать ещё раз со словом из задания. В verdict не называй целевое выражение и не давай готового ответа.",
+      dialogue.situation
+        ? "Принимай уместные синонимы без просьбы повторить. Для них uses_word: false."
+        : "Если ученик ответил по смыслу другой фразой, признай, что ответ подходит к ситуации, и предложи попробовать ещё раз со словом из задания. В verdict не называй целевое выражение и не давай готового ответа.",
     ] : []),
     "2) Остальное проверь как обычно: исправь грамматические, орфографические и лексические ошибки, не трогая то, что и так верно.",
     `Пунктуацию и регистр не считай ошибкой. Если фраза звучит не по-${lang.stem}и — предложи вариант естественнее, иначе пустая строка.`,
@@ -479,6 +484,7 @@ export function buildSentencePrompt(input: SentenceInput, lang: Language = EN): 
 
 const sentenceReview = z.object({
   uses_word: z.boolean(),
+  appropriate: z.boolean().optional(),
   verdict: z.string().trim().default(""),
   corrected: z.string().default(""),
   fixes: fixesField,

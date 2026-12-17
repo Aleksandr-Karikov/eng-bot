@@ -663,3 +663,15 @@ export type ReviewLog = typeof reviewLogs.$inferSelect;
 export type ClozeSentence = typeof clozeSentences.$inferSelect;
 export type Mistake = typeof mistakes.$inferSelect;
 export type Story = typeof stories.$inferSelect;
+
+// Персональная практика. Только итог попытки и ключ упражнения, без текста ответа.
+export const practiceEvents = sqliteTable("practice_events", {
+  id: text("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  cardId: integer("card_id").references(() => cards.id, { onDelete: "cascade" }),
+  skill: text("skill").notNull(),
+  kind: text("kind", { enum: ["intro", "check", "contrast", "word", "translation", "day", "week", "dialogue"] }).notNull(),
+  outcome: text("outcome", { enum: ["hit", "missed", "alternative", "shown"] }).notNull(),
+  seconds: integer("seconds").notNull(),
+  reviewedAt: createdAt(),
+}, (t) => [index("practice_user_time_idx").on(t.userId, t.reviewedAt)]);

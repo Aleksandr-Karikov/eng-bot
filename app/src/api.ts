@@ -375,7 +375,7 @@ export const getWordGuessFeedback = (id: string, index: number) =>
   post<{ feedback: WordGuessFeedback }>("/api/word-guess/feedback", { id, index }).then(({ feedback }) => feedback);
 type AppTranslationResponse = { exercise: AppTranslation | null };
 export const getAppTranslation = () => call<AppTranslationResponse>("/api/translate");
-export const startAppTranslation = (direction: TranslationDirection, previousId?: string, lesson?: "start" | "continue") =>
+export const startAppTranslation = (direction: TranslationDirection, previousId?: string, lesson?: "start" | "continue" | "practice") =>
   post<AppTranslationResponse>("/api/translate", { direction, previousId, lesson });
 export const answerAppTranslation = (id: string, answer: string, skip = false) =>
   post<AppTranslationResponse>("/api/translate/answer", { id, answer, skip });
@@ -385,7 +385,7 @@ export const claimDailyTask = (id: string, day: string) => postRetry<DailyTasksS
 export const saveMistakes = (id: number, save: boolean) => post("/api/mistakes", { id, save });
 
 type ProgressFriend = { id: number; name: string };
-export type Progress = ProgressReport & { methods?: RecallProfile; shareProgress: boolean; friends: ProgressFriend[] };
+export type Progress = ProgressReport & { skills?: Awaited<ReturnType<typeof import("../../src/services/personal-practice").practiceProfile>>; methods?: RecallProfile; shareProgress: boolean; friends: ProgressFriend[] };
 export type FriendProgress = Pick<ProgressDashboard, "activity" | "calendar"> & ProgressFriend;
 
 export const getProgress = (signal: AbortSignal) => call<Progress>("/api/progress", { signal });

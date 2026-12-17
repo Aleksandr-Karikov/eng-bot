@@ -5,6 +5,7 @@ import type { TranslationDirection } from "../../src/llm/tutor";
 import { answerAppTranslation, ApiError, getAppTranslation, startAppTranslation } from "./api";
 import { LanguageFixes } from "./LanguageFixes";
 import { useBackButton } from "./telegram";
+import { Retelling } from "./Retelling";
 import { AddWord } from "./AddWord";
 
 const DIRECTIONS = [
@@ -90,12 +91,14 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
       action={<Button onClick={() => void run(getAppTranslation)}>Попробовать снова</Button>} />
     : <div className="center"><Spinner size="l" /></div>;
 
-  const start = (direction: TranslationDirection, mode?: "start" | "continue") =>
+  const start = (direction: TranslationDirection, mode?: "start" | "continue" | "practice") =>
     void run(() => startAppTranslation(direction, exercise?.id, mode));
   const lang = exercise?.direction === "en-ru" ? "ru" : "en";
   const result = exercise?.result;
   const practice = result?.mistakePractice;
   const lesson = exercise?.lesson;
+  const personal = lesson?.personal;
+  const line = exercise?.line;
   const intro = lesson?.intro;
   const summary = result?.summary;
   const directions = (
@@ -114,12 +117,14 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
   );
   return (
     <div className="screen preview word-guess translate-screen">
-      <Title Component="h1" level="2" weight="2">{lesson ? "Мини-урок" : "Перевод предложений"}</Title>
+      <Title Component="h1" level="2" weight="2">{personal ? "Личная тренировка" : lesson ? "Мини-урок" : "Перевод предложений"}</Title>
       {!lesson && (
         <>
           <div className={exercise ? "actions" : "word-guess-target lesson-intro"}>
-            {!exercise && <Text>Разбери английскую фразу и попробуй вспомнить её в другой ситуации.</Text>}
-            <Button mode={exercise ? "plain" : "filled"} size={exercise ? "m" : "l"} disabled={busy}
+            {!exercise && <Text>Ответь собеседнику, разберись с похожими словами и вспомни фразу без подсказки.</Text>}
+            <Button mode={exercise ? "plain" : "filled"} size={exercise ? "m" : "l"} stretched disabled={busy}
+              onClick={() => start("ru-en", "practice")}>Заниматься 10 минут</Button>
+            <Button mode="bezeled" size="m" stretched disabled={busy}
               onClick={() => start("ru-en", "start")}>Мини-урок · 6 заданий</Button>
           </div>
           {!exercise && <Text className="hint">Свободный перевод</Text>}
@@ -153,22 +158,26 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
           ))}
         </section>
       )}
+      {personal && summary && <Retelling phrase={summary.phrase} />}
       {error && <Text className="danger" role="alert">{error}</Text>}
       {!exercise ? busy && <Text className="hint" role="status">Готовлю предложение…</Text> : (
         <>
-          <section className="word-guess-target" aria-label="Предложение для перевода">
-            <Text className="hint">{result ? "Задание" : intro ? "Теперь попробуй сам" : "Переведи"}</Text>
-            <Text className="word-guess-phrase">Сложность {exercise.difficulty}/4 · {DIFFICULTY[exercise.difficulty]}</Text>
+          <section className="word-guess-target" aria-label={line ? "Диалог" : "Предложение для перевода"}>
+            <Text className="hint">{result ? "Задание" : line ? "Ответь по-английски своими словами" : intro ? "Теперь попробуй сам" : "Переведи"}</Text>
+            {!line && !exercise.contrast && <Text className="word-guess-phrase">Сложность {exercise.difficulty}/4 · {DIFFICULTY[exercise.difficulty]}</Text>}
             <Text weight="2" lang={lang === "en" ? "ru" : "en"} data-vocabulary-source={lang === "ru" && result ? "" : undefined}>{exercise.source}</Text>
+            {line && <Text lang="en">«{line}»</Text>}
           </section>
           {result ? (
             <div className="word-guess-turn">
               {result.answer && <Text className="word-guess-clue" lang={lang}>{result.answer}</Text>}
               <section className="word-guess-feedback" aria-label="Разбор перевода">
-                {result.review && <Text weight="2">{result.review.correct ? "Перевод верный" : "Есть что поправить"}</Text>}
+                {result.review && <Text weight="2">{result.review.correct ? line ? "Ответ подходит" : "Перевод верный" : "Есть что поправить"}</Text>}
                 {result.review?.verdict && <Text className="hint">{result.review.verdict}</Text>}
                 <LanguageFixes fixes={result.review?.fixes ?? []} lang={lang} />
-                <Text><b>Один из вариантов</b> <span lang={lang} data-vocabulary-source={lang === "en" ? "" : undefined}>{result.reference}</span></Text>
+                {result.delayed && <Text className="hint">{result.delayed === "week" ? "Спустя неделю" : "Спустя сутки"} · {result.review?.correct && result.review.usedWord ? "вспомнил сам" : "ещё потренируем"}</Text>}
+                {result.contrast && <Text><b>{result.contrast.title}</b> · {result.contrast.tip}</Text>}
+                <Text><b>{line ? "Здесь пригодится" : "Один из вариантов"}</b> <span lang={lang} data-vocabulary-source={lang === "en" ? "" : undefined}>{result.reference}</span></Text>
                 {result.review?.natural && <Text lang={lang} data-vocabulary-source={lang === "en" ? "" : undefined}>{result.review.natural}</Text>}
                 {result.recall && (
                   <Text><b>{RECALL_RESULT[result.recall.outcome]}</b> <span lang="en">«{result.recall.term}»</span></Text>
@@ -196,8 +205,8 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
                     selectionAtPress.current = undefined;
                     setAdding(selected ?? { text: "", context });
                   }}>В личный словарь</Button>
-                <Button size="l" stretched loading={busy} disabled={busy} onClick={() => start(exercise.direction, summary ? "start" : lesson ? "continue" : undefined)}>
-                  {summary ? "Ещё один мини-урок" : "Следующее предложение"}
+                <Button size="l" stretched loading={busy} disabled={busy} onClick={() => start(exercise.direction, summary ? personal ? "practice" : "start" : lesson ? "continue" : undefined)}>
+                  {summary ? personal ? "Ещё одна тренировка" : "Ещё один мини-урок" : personal ? "Дальше" : "Следующее предложение"}
                 </Button>
               </div>
             </div>
@@ -206,17 +215,20 @@ export function TranslateScreen({ onExit }: { onExit: () => void }) {
               event.preventDefault();
               if (answer.trim()) void run(() => answerAppTranslation(exercise.id, answer.trim()));
             }}>
-              <Textarea aria-label="Твой перевод" lang={lang} placeholder="Напиши свой перевод"
+              <Textarea aria-label={line ? "Твоя реплика" : "Твой перевод"} lang={lang} placeholder={line ? "Напиши ответ" : "Напиши свой перевод"}
                 value={answer} readOnly={busy} maxLength={600} onChange={(event) => setAnswer(event.target.value)} />
-              <Button size="l" stretched type="submit" loading={busy} disabled={busy || !answer.trim()}>Проверить перевод</Button>
+              <Button size="l" stretched type="submit" loading={busy} disabled={busy || !answer.trim()}>{line ? "Проверить ответ" : "Проверить перевод"}</Button>
               <Button size="m" type="button" mode="plain" disabled={busy}
-                onClick={() => void run(() => answerAppTranslation(exercise.id, "", true))}>Показать вариант</Button>
+                onClick={() => void run(() => answerAppTranslation(exercise.id, "", true))}>{line ? "Показать выражение" : "Показать вариант"}</Button>
             </form>
           )}
         </>
       )}
       {lesson && <details className="word-guess-details" key={exercise?.id}>
-        <summary>{summary ? "Свободный перевод" : "Выйти из урока в свободный перевод"}</summary>
+        <summary>{summary ? "Другие занятия" : "Сменить занятие"}</summary>
+        <Button mode="plain" size="m" stretched disabled={busy} onClick={() => start("ru-en", personal ? "start" : "practice")}>
+          {personal ? "Мини-урок · 6 заданий" : "Заниматься 10 минут"}
+        </Button>
         {directions}
       </details>}
     </div>
