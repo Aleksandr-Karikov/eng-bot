@@ -56,6 +56,10 @@ try {
   };
   await page.setViewport({ width: 320, height: 690 });
   await page.goto(origin + "/app/");
+  await page.waitForSelector(".day-ring");
+  assert.equal(await page.$eval(".day-ring", el => el.getAttribute("aria-valuenow")), "0");
+  assert.equal(await page.$(".card-spoiler"), null);
+  await page.click(".today-plan button");
   await page.waitForSelector(".card-spoiler", { visible: true });
   assert.equal(await page.$eval(".card-reveal-content", el => el.hasAttribute("hidden")), true);
   await page.focus(".card-spoiler");
@@ -71,7 +75,7 @@ try {
   await page.click('[aria-label="Отменить последний ответ"]');
   await page.waitForSelector(".card-spoiler", { visible: true });
 
-  // Возврат через меню сохраняет режим, счётчик и уже показанный ответ.
+  // Возврат через вкладки сохраняет режим, счётчик и уже показанный ответ.
   for (const term of ["shortage", "inhibit", "affair", "before", "after", "find", "keep", "tell", "wish", "see", "make"]) {
     await saveWord(db, { roomId: room.id, addedBy: user.id, now: T0,
       draft: { term, translation: "пример", example: "An example.", explanation: "Пояснение." } });
@@ -79,17 +83,18 @@ try {
   const old = review(newCard(at(-45 * DAY)).fsrs, "easy", at(-45 * DAY));
   await db.update(cards).set({ ...old, due: T0 });
   await page.evaluate(() => localStorage.setItem("wordboss-mode", "fresh"));
-  await page.reload();
+  await page.goto(origin + "/app/?tab=learn");
   await page.waitForSelector(".card-spoiler", { visible: true });
   assert.equal(await page.$eval(".top-count", el => el.textContent), "0 / 10");
+  await page.click('[aria-label="Показать режимы"]');
   await click("Без зачёта");
   await click("Показать ответ");
   await click("Забыл");
   await page.waitForFunction(() => document.querySelector(".top-count")?.textContent === "1 / 12");
   await click("Показать ответ");
   const question = await page.$eval(".term", el => el.textContent);
-  await menu("Перевод");
-  await menu("Карточки");
+  await click("Перевод");
+  await click("Карточки");
   assert.equal(await page.$eval(".term", el => el.textContent), question);
   assert.equal(await page.$eval(".top-count", el => el.textContent), "1 / 12");
   await page.waitForSelector(".card-reveal-content", { visible: true });
@@ -102,14 +107,19 @@ try {
     if (n === 0) await click("Дальше");
     if (n === 2) {
       await click("Сверить");
-      await menu("Прогресс");
-      await menu("Карточки");
+      await click("Прогресс");
+      await click("Карточки");
       await page.waitForSelector(".quick-recall", { visible: true });
       await click("Дальше");
     }
   }
   await page.waitForSelector(".learn-result");
   assert.match(await page.$eval(".learn-result", el => el.textContent), /Вспомнил 9 из 10/);
+  await page.waitForSelector(".learn-result .day-ring");
+  await click("Сегодня");
+  await page.waitForSelector(".today-panel .day-ring");
+  assert.equal(await page.$eval(".today-panel .day-ring", el => el.getAttribute("aria-valuenow") === el.getAttribute("aria-valuemax")), true);
+  await click("Карточки");
   await page.click(".round-words summary");
   await page.waitForSelector(".round-words .result-stat", { visible: true });
   await page.click('[aria-label="Отменить последний ответ"]');
@@ -126,8 +136,12 @@ try {
   const draft = "I'm looking for a gift.";
   await page.waitForSelector(".translate-screen textarea");
   await page.type(".translate-screen textarea", draft);
-  await menu("Прогресс");
-  await menu("Перевод");
+  await click("Прогресс");
+  await page.waitForSelector(".rhythm-week");
+  assert.equal(await page.$$(".week-plot > div").then(items => items.length), 7);
+  await page.click(".chart-details summary");
+  await page.waitForSelector(".progress-period", { visible: true });
+  await click("Перевод");
   await page.waitForSelector(".translate-screen textarea");
   assert.equal(await page.$eval(".translate-screen textarea", el => el.value), draft);
   for (let i = 0; i < 8; i++) {
@@ -155,7 +169,18 @@ try {
   await page.reload();
   await page.waitForSelector(".lesson-result");
   assert.equal(await page.$(".speaking-round"), null);
-  console.log("Карточка, отмена, тренировка, пересказ и возврат к итогам прошли проверку.");
+  // Разбор позволяет повторить фразу без нового запроса проверки.
+  deps.tutor.translationTask = async () => ({ ru: "Я не успеваю в срок.", en: "I will miss the deadline.", word: "", topic: "" });
+  await page.click(".translate-screen > .practice-details summary");
+  await click("На английский");
+  await page.waitForSelector(".translate-screen textarea");
+  assert.equal(await page.$(".rebuild"), null);
+  await click("Показать вариант");
+  await page.waitForSelector(".rebuild summary");
+  await page.click(".rebuild summary");
+  for (const word of ["I", "will", "miss", "the", "deadline."]) await click(word);
+  assert.match(await page.$eval(".rebuild", el => el.textContent), /Получилось/);
+  console.log("Цель дня, карточки, отмена, тренировка, пересказ, прогресс и повтор фразы проверены.");
 } finally {
   mock.timers.reset();
   server.close();

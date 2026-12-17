@@ -147,6 +147,12 @@ const post = <T>(path: string, body: object = {}) =>
 const postRetry = <T>(path: string, body: object = {}) =>
   retryServerDown(() => post<T>(path, body));
 
+export interface TodayData {
+  me: Me;
+  daily: DailyTasksState;
+  streak: number;
+}
+export const getToday = (signal: AbortSignal) => call<TodayData>("/api/today", { signal });
 export const getMe = () => call<Me & { ok: true }>("/api/me");
 export const getAssessment = () => call<ReturnType<typeof assessmentItems>>("/api/assessment");
 export const submitAssessment = (answers: Array<number | null>, writing: string[]) =>
@@ -157,7 +163,7 @@ export const submitAssessment = (answers: Array<number | null>, writing: string[
  * поэтому приложение — единственный честный источник. Ошибку не показываем: пояс — не то, ради чего
  * человек открыл приложение, и сбой здесь не должен мешать учиться.
  */
-export function reportTimezone(): void {
+export async function reportTimezone(): Promise<void> {
   let timezone: string | undefined;
   try {
     timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -165,7 +171,7 @@ export function reportTimezone(): void {
     timezone = undefined;
   }
   if (!timezone) return;
-  void post("/api/timezone", { timezone }).catch(() => {});
+  await post("/api/timezone", { timezone }).catch(() => {});
 }
 
 /** Ошибка на телефоне — в лог бота: иначе о ней знает только тот, у кого она случилась. */
@@ -199,8 +205,9 @@ function queueChanged<T>(result: T): T {
   return result;
 }
 
+export type CardGoal = Pick<DailyTasksState["tasks"][number], "progress" | "target">;
 export const getQueue = (mode: QueueMode, { extra, summaryOnly }: { extra: boolean; summaryOnly: boolean }) =>
-  call<{ cards: QueueItem[]; recall?: RecallSummary }>(`/api/queue?mode=${mode}${summaryOnly ? "&summary=1" : extra ? "&extra=1" : ""}`);
+  call<{ cards: QueueItem[]; recall?: RecallSummary; goal?: CardGoal }>(`/api/queue?mode=${mode}${summaryOnly ? "&summary=1" : extra ? "&extra=1" : ""}`);
 export const sendDrillAnswer = (item: DrillItem, correct: boolean) =>
   post<{ progress: DrillProgress | null }>("/api/drill", { category: item.category, correct }).then((r) => r.progress);
 export const sendAnswer = (card: Card, answer: CardAnswer) =>

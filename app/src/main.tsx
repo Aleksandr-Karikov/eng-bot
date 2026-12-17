@@ -1,10 +1,11 @@
 import { init, miniApp, swipeBehavior, themeParams, viewport } from "@telegram-apps/sdk-react";
 import { AppRoot } from "@telegram-apps/telegram-ui";
 import "@telegram-apps/telegram-ui/dist/styles.css";
-import { StrictMode } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
+import "./rhythm.css";
 
 /** Каждый шаг отдельно: вне Telegram (в обычном браузере) часть функций недоступна — приложение всё равно покажет экран. */
 function setupTelegram(): void {
@@ -29,19 +30,31 @@ function setupTelegram(): void {
 }
 
 /** Тёмная или светлая — как тема Telegram, а не как система телефона (они могут не совпадать). */
-function appearance(): "dark" | "light" | undefined {
+function appearance(): "dark" | "light" {
   try {
     if (themeParams.backgroundColor()) return themeParams.isDark() ? "dark" : "light";
   } catch {
-    return undefined;
+    // Вне Telegram используем системную тему.
   }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function Root() {
+  const [theme, setTheme] = useState(appearance);
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => setTheme(appearance());
+    media.addEventListener("change", update);
+    const off = themeParams.isDark.sub(update);
+    return () => {
+      off();
+      media.removeEventListener("change", update);
+    };
+  }, []);
+  return <AppRoot appearance={theme} data-appearance={theme}><App /></AppRoot>;
 }
 
 setupTelegram();
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <AppRoot appearance={appearance()}>
-      <App />
-    </AppRoot>
-  </StrictMode>,
+  <StrictMode><Root /></StrictMode>,
 );

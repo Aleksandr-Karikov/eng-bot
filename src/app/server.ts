@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { AppWordGuess } from "./word-guess";
 import { AppTranslate } from "./translate";
 import { assessEnglish, assessmentAudioScript, assessmentItems } from "./assessment";
+import { personalStats } from "../services/stats";
 import { bossEnabled } from "../services/boss";
 import { claimDailyTask, dailyTasks } from "../services/study-activities";
 import { proxy } from "hono/proxy";
@@ -64,6 +65,17 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
   });
 
   app.get("/api/me", async (c) => c.json({ ok: true, ...(await appMe(deps, c.get("user"))) }));
+  app.get("/api/today", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const user = c.get("user");
+    const now = deps.now();
+    const [me, daily, stats] = await Promise.all([
+      appMe(deps, user),
+      dailyTasks(deps.db, user, now, bossEnabled(user, deps.bossEnabled)),
+      personalStats(deps.db, user, now),
+    ]);
+    return c.json({ me, daily, streak: stats.streak });
+  });
   app.get("/api/assessment", (c) => c.json(assessmentItems()));
   app.get("/api/assessment/audio/:id", async (c) => {
     const id = c.req.param("id");
@@ -111,8 +123,13 @@ export function createApp(ctx: AppContext): Hono<{ Variables: { user: User } }> 
     const user = c.get("user");
     // Для итога короткой серии не забираем следующий вопрос по ошибкам из очереди.
     const cards = c.req.query("summary") === "1" ? [] : await appQueue(deps, user, mode, c.req.query("extra") === "1");
-    const recall = !cards.length && mode !== "hard" ? await recallSummary(deps.db, user, deps.now()) : undefined;
-    return c.json({ ok: true, cards, recall });
+    if (cards.length || mode === "hard") return c.json({ ok: true, cards });
+    const now = deps.now();
+    const [recall, daily] = await Promise.all([
+      recallSummary(deps.db, user, now),
+      dailyTasks(deps.db, user, now, bossEnabled(user, deps.bossEnabled)),
+    ]);
+    return c.json({ ok: true, cards, recall, goal: daily.tasks.find(task => task.id === "cards") });
   });
   app.post("/api/answer", async (c) => {
     const r = await appAnswer(deps, c.get("user"), await readBody(c));

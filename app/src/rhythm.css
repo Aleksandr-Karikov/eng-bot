@@ -1,0 +1,209 @@
+/* Основные четыре раздела. Тема Telegram приоритетнее системной. */
+.rhythm {
+  color-scheme: light;
+  --paper: #f9faf5;
+  --ink: #191c18;
+  --lime: #396708;
+  --mint: #008665;
+  --on-lime: white;
+  --surface: white;
+  --muted: #656b62;
+  --track: #dce1d7;
+  --soft: color-mix(in srgb, var(--ink) 6%, var(--paper));
+  --line: color-mix(in srgb, var(--ink) 12%, transparent);
+  --wash: color-mix(in srgb, var(--lime) 10%, var(--paper));
+  --tg-theme-bg-color: var(--surface);
+  --tg-theme-section-bg-color: var(--surface);
+  --tg-theme-secondary-bg-color: var(--paper);
+  --tg-theme-text-color: var(--ink);
+  --tg-theme-hint-color: var(--muted);
+  --tg-theme-link-color: var(--lime);
+  --tg-theme-accent-text-color: var(--lime);
+  --tg-theme-button-color: var(--lime);
+  --tg-theme-button-text-color: var(--on-lime);
+  --tg-theme-section-separator-color: var(--line);
+  --tgui--bg_color: var(--surface);
+  --tgui--secondary_bg_color: var(--paper);
+  --tgui--section_bg_color: var(--surface);
+  --tgui--text_color: var(--ink);
+  --tgui--hint_color: var(--muted);
+  --tgui--accent_text_color: var(--lime);
+  --tgui--link_color: var(--lime);
+  --tgui--button_color: var(--lime);
+  --tgui--button_text_color: var(--on-lime);
+  --tgui--secondary_fill: var(--soft);
+  --tgui--tertiary_bg_color: var(--soft);
+  --tabs-height: calc(66px + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  background: var(--paper);
+  color: var(--ink);
+  padding-bottom: var(--tabs-height);
+  font-family: var(--tgui--font-family, system-ui, sans-serif);
+  letter-spacing: -.015em;
+}
+[data-appearance="dark"] .rhythm {
+  color-scheme: dark;
+  --paper: #17181b;
+  --surface: #222427;
+  --ink: #f7f8f6;
+  --muted: #b0b4b1;
+  --lime: #c5fc65;
+  --mint: #44d7b6;
+  --on-lime: #17200b;
+  --track: #393b3e;
+}
+.rhythm :is(.today-panel,.study-tabs,.progress-list,.translate-screen,.learn-page) {
+  width: 100%; max-width: 580px; margin-inline: auto; box-sizing: border-box;
+}
+.rhythm :is(.floating-menu,.corner-button) { color: var(--ink); }
+.rhythm .floating-menu { right: max(16px, env(safe-area-inset-right), calc(50% - 274px)); }
+.rhythm .corner-button { background: var(--soft); box-shadow: none; }
+.rhythm :is(.today-panel,.study-tabs,.rebuild) button, .rhythm .rhythm-button {
+  appearance: none; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit;
+  cursor: pointer; touch-action: manipulation;
+}
+.rhythm button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+.rhythm :is(.today-panel,.study-tabs,.rebuild) button:active { opacity: .7; }
+.study-tabs {
+  background: var(--paper);
+  z-index: 9;
+  position: fixed;
+  inset: auto 0 0;
+  display: flex;
+  padding: 4px max(10px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(10px, env(safe-area-inset-left));
+  height: var(--tabs-height);
+  border-top: 1px solid var(--line);
+}
+.rhythm .study-tabs button {
+  flex: 1; display: flex; padding: 0; flex-direction: column; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 500; gap: 5px; color: var(--muted);
+}
+.rhythm .study-tabs [aria-current] { color: var(--lime); font-weight: 650; }
+.rhythm .study-tabs [aria-current] svg { stroke-width: 2.2; }
+.rhythm:has(.keyboard-open) { --tabs-height: 0px; }
+.rhythm:has(.keyboard-open) .study-tabs { display: none; }
+.rhythm .actions.fixed { bottom: var(--tabs-height); padding-bottom: 10px; box-sizing: border-box; max-width: 580px; margin: auto; }
+.rhythm .next-translation { bottom: var(--tabs-height); padding-bottom: 8px; }
+.rhythm .today-panel {
+  flex: 1; display: flex; flex-direction: column; gap: clamp(12px,2.1dvh,22px);
+  padding: max(10px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 12px max(20px, env(safe-area-inset-left));
+}
+.today-heading { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-right: var(--menu-clearance); }
+.rhythm :is(.today-heading h1,.translate-screen>h1) {
+  margin: 0; font-size: clamp(26px,8vw,34px); font-weight: 720; letter-spacing: -.05em; line-height: 1.15;
+}
+.day-streak {
+  display: inline-flex; gap: 5px; align-items: center; font-size: 13px; font-weight: 650;
+  color: var(--lime); background: var(--wash); padding: 7px 11px; border-radius: 22px; white-space: nowrap;
+}
+.day-ring {
+  position: relative; display: grid; place-items: center; width: min(78vw,38dvh,328px);
+  min-width: 196px; margin: auto; aspect-ratio: 1;
+}
+.day-ring svg { width: 100%; }
+.day-ring>div { position: absolute; text-align: center; display: grid; gap: 9px; color: var(--muted); font-size: 14px; }
+.day-ring b { font-size: clamp(56px, 17vw, 78px); font-weight: 580; letter-spacing: -.07em; line-height: 1; color: var(--ink); }
+.day-ring small { font-size: .4em; color: var(--muted); font-weight: 480; margin-left: 5px; letter-spacing: -.05em; }
+.today-plan { text-align: center; display: grid; gap: 16px; }
+.today-plan strong { font-size: 18px; font-weight: 570; letter-spacing: -.025em; text-wrap: balance; }
+.rhythm .rhythm-button, .rhythm .today-panel .rhythm-button {
+  display: inline-flex; gap: 10px; align-items: center; justify-content: center;
+  padding: 12px 20px; font-size: 16px; font-weight: 680; letter-spacing: -.02em; min-height: 55px;
+  background: var(--lime); color: var(--on-lime); border-radius: 32px;
+}
+.today-links { display: grid; }
+.rhythm .today-links button { display: flex; padding: 13px 0; gap: 12px; align-items: center; text-align: left; border-top: 1px solid var(--line); font-weight: 610; }
+.scene-link img { width: 70px; height: 57px; border-radius: 13px; object-fit: cover; }
+.scene-link span { flex: 1; }
+.scene-link small { display: block; color: var(--muted); margin-top: 4px; font-size: 13px; font-weight: 440; }
+.rhythm .today-links .day-link { justify-content: space-between; color: var(--muted); font-size: 14px; font-weight: 500; }
+.day-link span { color: var(--lime); }
+
+/* Во время повторения ключевое действие остаётся над навигацией. */
+.rhythm .learn-page .screen { padding-bottom: 18px; }
+.rhythm .learn-page .screen:has(.actions.fixed) { padding-bottom: 88px; }
+.rhythm .study-card { box-shadow: none; min-height: 290px; border-radius: 24px; }
+.rhythm .study-card.concealed { background: var(--paper); padding: 12px 0 0; }
+.rhythm .concealed .term.size-m { font-size: clamp(36px,12vw,56px); letter-spacing: -.05em; }
+.rhythm .concealed .card-head { gap: 8px; justify-content: flex-end; }
+.rhythm .concealed .card-prompt { color: var(--lime); font-size: 15px; font-weight: 560; }
+.rhythm .concealed .card-reveal-zone { flex: .88 0 72px; }
+.rhythm .card-spoiler { justify-content: flex-end; padding: 0; }
+.rhythm .card-spoiler-label { justify-content: center; box-sizing: border-box; width: 100%; min-height: 55px; border-radius: 32px; font-size: 16px; color: var(--on-lime); background: var(--lime); }
+.rhythm .card-head .term.size-m { letter-spacing: -.045em; }
+.rhythm .study-card:not(.concealed) .card-head, .rhythm .card-answer .answer { text-align: center; }
+.rhythm .card-answer .answer { color: var(--lime); }
+.rhythm .card-example { padding-top: 14px; border-top: 1px solid var(--line); }
+.rhythm .study-card:not(.concealed) .card-body { justify-content: center; }
+.rhythm :is(.actions.fixed,.learn-result,.translate-directions,.translate-screen>.actions,.lesson-intro,.next-translation)>button,
+.rhythm .actions.fixed .row>button, .rhythm .learn-result-actions>button, .rhythm .translate-screen>button:not(.speaking-link) { border-radius: 28px; }
+.rhythm .result-more > summary { color: var(--muted); }
+.rhythm .top-count { color: var(--ink); font-variant-numeric: tabular-nums; }
+.rhythm .top-title { letter-spacing: -.025em; }
+.rhythm .top-count { font-size: 15px; }
+.rhythm .learn-result { padding-top: 24px; }
+.rhythm .learn-result .result-stat:first-child { font-size: 21px; font-weight: 650; letter-spacing: -.035em; color: var(--lime); }
+.rhythm .recall-prompt { padding-block: 4px; }
+.rhythm .round-words { text-align: start; }
+
+/* В диалоге сначала реплика, затем намерение и свой ответ. */
+.rhythm .translate-screen { padding-bottom: 16px; }
+.rhythm .translate-screen .story-intro { padding: 0; background: transparent; gap: 12px; }
+.story-view { display: block; width: 100%; border-radius: 22px; height: clamp(145px,29dvh,288px); object-fit: cover; object-position: 50% 59%; }
+.story-view.compact { height: clamp(100px,18dvh,176px); }
+.story-intro strong { font-size: 24px; letter-spacing: -.045em; }
+.story-intro>span { line-height: 1.42; color: var(--muted); }
+.rhythm .translate-screen .dialogue-scene { background: transparent; padding: 0; gap: 12px; }
+.rhythm .translate-screen .dialogue-line {
+  background: var(--surface); padding: 14px 18px; border-radius: 18px 18px 18px 4px;
+  margin: 0 8% 2px 0; border: 0; justify-self: start; font-size: 19px; line-height: 1.35;
+}
+.dialogue-scene>:not(.dialogue-line) { justify-self: end; text-align: right; }
+.dialogue-scene>:last-child { font-weight: 600; font-size: 19px; line-height: 1.3; letter-spacing: -.025em; }
+.rhythm .translate-screen .word-guess-clue { border-radius: 18px 18px 4px 18px; }
+.rhythm .translate-screen .word-guess-feedback { border-radius: 18px; }
+.rhythm .translate-screen form textarea { font-size: 17px; }
+.rebuild { border-top: 1px solid var(--line); padding-block: 4px; }
+.rhythm .rebuild summary, .rhythm .chart-details summary { color: var(--lime); font-weight: 580; }
+.phrase-picked,.phrase-bank { display: flex; flex-wrap: wrap; gap: 7px; padding: 12px 0; }
+.phrase-picked { min-height: 44px; border-bottom: 1px solid var(--line); }
+.rhythm .rebuild button { font-size: 16px; border-radius: 14px; background: var(--surface); min-height: 44px; padding: 9px 14px; max-width: 100%; overflow-wrap: anywhere; }
+.rhythm .rebuild .phrase-picked button { background: var(--wash); color: var(--lime); }
+.rhythm .rebuild button:disabled { background: var(--soft); color: transparent; cursor: default; }
+.rhythm .rebuild .phrase-again { color: var(--lime); background: none; padding-left: 0; }
+.rhythm .rebuild [role="status"] { font-size: 15px; }
+
+/* Семь дней видны без раскрытия полной статистики. */
+.rhythm .progress-list { background: var(--paper); }
+.rhythm .progress-heading { padding-top: 0; }
+.rhythm-week { margin: 12px 16px 20px; padding: 18px 0; }
+.rhythm-week strong { font-size: 12px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; color: var(--lime); }
+.rhythm-week h2 { font-size: 44px; letter-spacing: -.05em; font-weight: 620; line-height: 1.25; margin: 4px 0 16px; }
+.rhythm-week h2 span { font-size: 17px; letter-spacing: -.02em; font-weight: 500; }
+.week-plot { display: flex; align-items: end; gap: 5px; }
+.week-plot div { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: 13px; }
+.week-plot i { display: block; width: 65%; border-radius: 8px; background: var(--track); }
+.week-plot div:last-child i { background: var(--lime); }
+.chart-details { margin: 14px 16px; }
+.chart-details>summary { border-block: 1px solid var(--line); padding-block: 4px; }
+@media (max-width: 359px), (max-height: 690px) {
+  .rhythm .today-panel { gap: 10px; padding: max(8px,env(safe-area-inset-top)) 16px 0; }
+  .rhythm .today-links button { padding-block: 10px; }
+  .scene-link img { width: 56px; height: 48px; }
+  .day-streak { padding: 7px 8px; font-size: 12px; }
+  .today-plan { gap: 10px; }
+  .today-plan strong { font-size: 16px; }
+  .rhythm .top-right { gap: 3px; }
+  .rhythm .study-tabs button { font-size: 11px; }
+}
+
+.rhythm .learn-result .day-ring { width: min(45vw, 21dvh, 185px); min-width: 144px; }
+.rhythm .learn-result .day-ring b { font-size: 41px; }
+.rhythm .learn-result .day-ring span { font-size: 11px; }
+.rhythm .learn-result .day-ring>div { gap: 5px; }
+.rhythm .learn-result .recall-results { margin: 0; }
+.rhythm .learn-result-actions > details { width: 100%; }
+.rhythm .learn-result-actions .result-records { text-align: left; }
+@media (max-width: 359px) {
+  .rhythm .translate-screen .story-view.compact { height: 94px; }
+}

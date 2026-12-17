@@ -181,12 +181,6 @@ export function SwipeCard({
               </div>
             </div>
             {!flipped && <button type="button" className="card-spoiler" onClick={reveal}>
-              <svg aria-hidden="true" focusable="false" className="card-wave" viewBox="0 0 320 96" fill="none">
-                {Array.from({ length: 13 }, (_, i) => (
-                  <path key={i} d={`M-8 ${26 + i * 4} C85 ${120 - i * 10} 110 ${-56 + i * 12} 184 ${40 + i * 2} S279 ${68 - i * 5} 328 ${22 + i * 4}`}
-                    stroke="currentColor" strokeDasharray="0.2 5" strokeLinecap="round" strokeWidth="1.7" />
-                ))}
-              </svg>
               <span className="card-spoiler-label">
                 <IconEye size={19} />
                 Показать ответ

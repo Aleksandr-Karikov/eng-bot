@@ -4,6 +4,7 @@ import { getFriendProgress, getProgress, setProgressSharing, type FriendProgress
 import { useBackButton } from "./telegram";
 import { RecallResults } from "./Recall";
 import { IconChevronDown } from "./icons";
+import { Streak } from "./Today";
 import { LessonButton } from "./LessonButton";
 
 const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -44,7 +45,10 @@ export function ProgressScreen({ onExit }: { onExit: () => void }) {
 
   return (
     <List className="progress-list">
-      <Title Component="h1" level="1" weight="2" className="progress-heading">Прогресс</Title>
+      <div className="progress-heading today-heading">
+        <Title Component="h1" level="1" weight="2">Прогресс</Title>
+        {!friendId && <Streak count={data.stats.streak} />}
+      </div>
       {data.friends.length > 0 && (
         <Section>
           <Select header="Чей прогресс" aria-label="Чей прогресс" value={friendId} onChange={(e) => setFriendId(Number(e.target.value))}>
@@ -55,11 +59,16 @@ export function ProgressScreen({ onExit }: { onExit: () => void }) {
       )}
       {friendId ? <FriendDashboard key={friendId} id={friendId} /> : (
         <>
-          {data.skills && <SkillMap profile={data.skills} />}
+          <WeekOverview data={data} />
           {data.recall && <RecallResults summary={data.recall} />}
-          {data.methods && <MethodResults profile={data.methods} />}
-          <ActivityCharts days={data.activity} practice={data.practice} />
-          <PersonalOverview data={data} />
+          {data.skills && <SkillMap profile={data.skills} />}
+          <details className="practice-details chart-details">
+            <summary>Все графики и статистика<IconChevronDown /></summary>
+            <ActivityCharts days={data.activity} practice={data.practice} />
+            <PersonalOverview data={data} />
+            {data.methods && <MethodResults profile={data.methods} />}
+            <PersonalDetails data={data} />
+          </details>
         </>
       )}
       <ProgressSharing
@@ -68,9 +77,27 @@ export function ProgressScreen({ onExit }: { onExit: () => void }) {
         onShare={(shareProgress) => setData({ ...data, shareProgress })}
         hasFriends={data.friends.length > 0}
       />
-      {!friendId && <PersonalDetails data={data} />}
     </List>
   );
+}
+
+function WeekOverview({ data }: { data: Progress }) {
+  const total = data.week.reduce((sum, day) => sum + day.reviews, 0);
+  const max = Math.max(1, ...data.week.map(day => day.reviews));
+  return <section className="rhythm-week" aria-label="Ответы на карточки за семь дней">
+    <strong>За семь дней</strong>
+    <h2>{total} <span>{plural(total, "ответ", "ответа", "ответов")} на карточки</span></h2>
+    <div className="week-plot">
+      {data.week.map(day => (
+        <div key={day.date} aria-label={dayLabel(day.date) + " · " + day.reviews}>
+          <span>{day.reviews}</span>
+          <i style={{ height: Math.max(3, 104 * day.reviews / max) }} />
+          <span>{WEEKDAYS[weekday(day.date)]}</span>
+        </div>
+      ))}
+    </div>
+    {!total && <p className="hint">Здесь появятся твои первые ответы.</p>}
+  </section>;
 }
 
 function SkillMap({ profile }: { profile: NonNullable<Progress["skills"]> }) {

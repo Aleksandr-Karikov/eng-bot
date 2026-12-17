@@ -1,3 +1,5 @@
+import { DayRing } from "./Today";
+import type { CardGoal } from "./api";
 import type { RecallSummary } from "../../src/services/recall-records";
 import { roundItems, roundWords, ROUND_SIZE, type RoundAnswer } from "./studyRound";
 import { QuickRecall } from "./QuickRecall";
@@ -17,7 +19,7 @@ import { DialogueCard } from "./DialogueCard";
 import { LessonButton } from "./LessonButton";
 import { SwipeCard } from "./SwipeCard";
 import { IconChevronDown, IconChevronUp, IconPencil, IconUndo, IconBolt } from "./icons";
-import { haptic, notify } from "./telegram";
+import { haptic, notify, useBackButton } from "./telegram";
 
 const MODES: Array<{ id: QueueMode; label: string }> = [
   { id: "all", label: "Всё" },
@@ -29,9 +31,9 @@ const MODES: Array<{ id: QueueMode; label: string }> = [
 /** Свёрнута ли шапка с режимами — помним на устройстве: кто свернул ради места, не хочет сворачивать снова. */
 function savedFolded(): boolean {
   try {
-    return localStorage.getItem("wordboss-header-folded") === "1";
+    return localStorage.getItem("wordboss-header-folded") !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -50,14 +52,17 @@ const UNDO_DEPTH = 5;
 type AnswerResult = Pick<Awaited<ReturnType<typeof sendAnswer>>, "result" | "energy" | "recallKey">;
 
 /** Карточки: очередь /learn со свайпами. */
-export function Learn({ dailyVisit, visible, corner, onSets, onSettings, onBoss, onLearning, onDaily }: {
+export function Learn({ pending, onToday, dailyVisit, visible, corner, onSets, onSettings, onBoss, onLearning, onDaily }: {
+  pending: Set<Promise<unknown>>; onToday: () => void;
   dailyVisit: number; visible: boolean; corner: ReactNode; onSets: (setId?: number) => void; onSettings: () => void; onBoss: () => void; onLearning: () => void; onDaily: () => void;
 }) {
   const [correcting, setCorrecting] = useState<Card["word"]>();
+  useBackButton(onToday, !correcting);
   const [me, setMe] = useState<Me>();
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [mode, setMode] = useState<QueueMode>(() => dailyVisit ? "all" :
     new URLSearchParams(window.location.search).get("tab") === "reviews" ? "reviews" : savedMode());
+  const [goal, setGoal] = useState<CardGoal>();
   const [recall, setRecall] = useState<RecallSummary>();
   const [done, setDone] = useState(0);
   const [answers, setAnswers] = useState<RoundAnswer[]>([]);
@@ -79,8 +84,6 @@ export function Learn({ dailyVisit, visible, corner, onSets, onSettings, onBoss,
   /** Отвеченные карточки (последняя — в конце) и их запросы: отмена ждёт, пока ответ дойдёт до сервера. */
   const [history, setHistory] = useState<Array<{ card: Card; sent: Promise<AnswerResult | undefined>; dropped?: boolean; step?: QuickStep }>>([]);
 
-  /** Оценки, которые ещё летят на сервер. */
-  const pending = useRef(new Set<Promise<unknown>>());
   const loadVersion = useRef(0);
   const lastLoad = useRef<{ mode?: QueueMode; extra: boolean; completed: number }>({ extra: false, completed: 0 });
   const revision = useRef(queueRevision);
@@ -98,7 +101,7 @@ export function Learn({ dailyVisit, visible, corner, onSets, onSettings, onBoss,
     try {
       // Сначала дождаться отправленных оценок: иначе сервер вернёт только что пройденную карточку
       // ещё раз, со старым состоянием, — и ответ на неё получит «Уже учтено».
-      await Promise.allSettled([...pending.current]);
+      await Promise.allSettled([...pending]);
       const summaryOnly = completed >= ROUND_SIZE && (mode === "reviews" || mode === "all");
       const [info, batch] = await Promise.all([getMe(), getQueue(mode, { extra, summaryOnly })]);
       if (version !== loadVersion.current) return;
@@ -117,12 +120,13 @@ export function Learn({ dailyVisit, visible, corner, onSets, onSettings, onBoss,
       setHistory((h) => h.map((entry) => entry.step?.kind === "check" && hasRepeat(entry.card, items)
         ? { ...entry, step: undefined } : entry));
       setRecall(batch.recall);
+      setGoal(batch.goal);
     } catch (err) {
       if (version === loadVersion.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
       if (version === loadVersion.current) setLoading(false);
     }
-  }, [mode]);
+  }, [mode, pending]);
 
   const resetRound = useCallback(() => {
     loadVersion.current++;
@@ -174,7 +178,7 @@ export function Learn({ dailyVisit, visible, corner, onSets, onSettings, onBoss,
     const fromDaily = daily.current !== dailyVisit;
     daily.current = dailyVisit;
     suspended.current = false;
-    if (fromDaily && mode !== "all" && (mode === "hard" || !queue.length)) {
+    if (fromDaily && mode !== "all" && (mode === "hard" || !queue.length || revision.current !== queueRevision)) {
       changeMode("all");
       return;
     }
@@ -240,12 +244,12 @@ export function Learn({ dailyVisit, visible, corner, onSets, onSettings, onBoss,
       notify(value === "drop" ? "Не получилось убрать слово. Оно останется в очереди." : "Ответ не сохранён. Карточка останется в очереди.");
       return undefined;
     });
-    pending.current.add(sent);
-    void sent.finally(() => pending.current.delete(sent));
+    pending.add(sent);
+    void sent.finally(() => pending.delete(sent));
     // Вне зачёта отменять нечего — ответ и так не записан.
     if (!card.practice) setHistory((h) => [...h, { card, sent, dropped: value === "drop", step: startRecall(card, value) }].slice(-UNDO_DEPTH));
     return sent;
-  }, [showEnergy]);
+  }, [showEnergy, pending]);
 
   /** Свайп — сразу следующая карточка. */
   const answer = useCallback(
@@ -337,8 +341,8 @@ export function Learn({ dailyVisit, visible, corner, onSets, onSettings, onBoss,
   const header = (
     <header className="top">
       {/* Свернуть шапку с режимами: на телефоне каждая полоса отнимает место у карточки.
-          Без карточки сворачивать нечего — на «Готово» кнопки нет. */}
-      {card ? (
+          В итогах оставляем доступ к смене режима. */}
+      {card || done ? (
         <button
           className="corner-button fold-button"
           aria-label={headerFolded ? "Показать режимы" : "Свернуть шапку"}
@@ -349,9 +353,7 @@ export function Learn({ dailyVisit, visible, corner, onSets, onSettings, onBoss,
         </button>
       ) : null}
       <Text weight="2" className="top-title">
-        {me?.room ?? "WordBoss"}
-        {/* Шапка свёрнута — режим не виден, а знать его надо: показываем рядом с названием. */}
-        {headerFolded && mode !== "all" ? ` · ${MODES.find((m) => m.id === mode)?.label ?? ""}` : ""}
+        {headerFolded && mode !== "all" ? MODES.find(m => m.id === mode)?.label : me?.room ?? "Карточки"}
       </Text>
       <div className="top-right">
         {card && (
@@ -395,7 +397,7 @@ export function Learn({ dailyVisit, visible, corner, onSets, onSettings, onBoss,
   const count = (id: QueueMode) =>
     !me ? undefined : id === "all" ? me.due.review + me.due.fresh : id === "reviews" ? me.due.review : id === "fresh" ? me.due.fresh : undefined;
   // На пустом экране режимы нужны, чтобы из «Новые» можно было перейти к повторам.
-  const modes = headerFolded && card ? null : (
+  const modes = headerFolded && (card || done) ? null : (
     <div className="chips modes" role="group" aria-label="Режим обучения">
       {MODES.map((m) => (
         <Chip key={m.id} Component="button" type="button" className="word-filter"
@@ -454,7 +456,7 @@ export function Learn({ dailyVisit, visible, corner, onSets, onSettings, onBoss,
             <Spinner size="l" />
           </div>
         ) : (
-          <Done recall={recall} done={done} energy={sessionEnergy} me={me} mode={mode}
+          <Done goal={goal} recall={recall} done={done} energy={sessionEnergy} me={me} mode={mode}
             answers={answers} onSets={onSets} onContinue={() => restart()} onMode={changeMode} onExtra={() => restart(true)}
             onSettings={onSettings} onBoss={onBoss} onLearning={onLearning} onDaily={onDaily} />
         )}
@@ -467,9 +469,7 @@ export function Learn({ dailyVisit, visible, corner, onSets, onSettings, onBoss,
       {header}
       {modes}
       {damageEffect}
-      {done === 0 && total === ROUND_SIZE && (mode === "all" || mode === "reviews") && card.kind === "card" && !card.extra &&
-        <Text className="hint practice-note">Серия из {ROUND_SIZE} заданий · около 5 минут</Text>}
-      {mode === "hard" && <Text className="hint practice-note">Ответы не идут в зачёт</Text>}
+      {!headerFolded && mode === "hard" && <Text className="hint practice-note">Ответы не идут в зачёт</Text>}
       {card.kind === "card" && card.extra && <Text className="hint practice-note">Сверх плана · ответы засчитываются</Text>}
       <Progress value={total ? (done / total) * 100 : 0} />
       {card.kind === "card" && card.challenge && <RecallPrompt challenge={card.challenge} />}
@@ -564,11 +564,12 @@ function CollocationReview({ phrase, translation }: { phrase: string; translatio
  *   Ему нельзя говорить «жди»: ждать нечего, слов нет вовсе. Вместо этого один тап до готового
  *   набора A1.
  */
-function Done({ done, answers, energy, recall, me, mode, onSets, onContinue, onMode, onExtra, onSettings, onBoss, onLearning, onDaily }: {
+function Done({ goal, done, answers, energy, recall, me, mode, onSets, onContinue, onMode, onExtra, onSettings, onBoss, onLearning, onDaily }: {
   done: number;
   answers: RoundAnswer[];
   energy: number;
   recall?: RecallSummary;
+  goal?: CardGoal;
   me?: Me;
   mode: QueueMode;
   onSets: (setId?: number) => void;
@@ -645,7 +646,8 @@ function Done({ done, answers, energy, recall, me, mode, onSets, onContinue, onM
   return (
     <Placeholder
       className="learn-result"
-      header={done ? "Серия завершена" : notice ? "Достигнут лимит" : emptyHeader[mode]}
+      header={done ? (goal && goal.progress === goal.target ? "Цель на день выполнена" : "Серия завершена")
+        : notice ? "Достигнут лимит" : emptyHeader[mode]}
       description={<>
         {results}
         {me?.boss && energy > 0 && <span className="result-stat">За занятие +{energy.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ⚡</span>}
@@ -660,18 +662,26 @@ function Done({ done, answers, energy, recall, me, mode, onSets, onContinue, onM
         <div className="actions learn-result-actions">
           {continuation && <Button size="l" stretched onClick={continuation.run}>{continuation.label}</Button>}
           {details}
-          {recall && recall.today > 0 && <RecallResults summary={recall} />}
+          {recall && recall.today > 0 && <details className="practice-details result-records">
+            <summary>Рекорды сегодня · {recall.today}<IconChevronDown /></summary>
+            <RecallResults summary={recall} />
+          </details>}
           {showExtra && <Button size="l" mode={continuation ? "bezeled" : "filled"} stretched onClick={onExtra}>{extraLabel}</Button>}
           <Button size="l" mode={continuation || showExtra ? "bezeled" : "filled"} stretched onClick={onLearning}>Открыть «Учу»</Button>
-          <div className="row result-links">
-            {done > 0 && me?.boss && <Button mode="plain" size="m" onClick={onBoss}>К боссу</Button>}
-            {done > 0 && <Button mode="plain" size="m" onClick={onDaily}>Задания на день</Button>}
-            {notice ? <Button mode="plain" size="m" onClick={onSettings}>Настройки лимитов</Button>
-              : <Button mode="plain" size="m" onClick={() => onSets()}>Наборы слов</Button>}
-          </div>
-          {!notice && <LessonButton />}
+          <details className="practice-details result-more">
+            <summary>Другие занятия<IconChevronDown /></summary>
+            <div className="row result-links">
+              {done > 0 && me?.boss && <Button mode="plain" size="m" onClick={onBoss}>К боссу</Button>}
+              {done > 0 && <Button mode="plain" size="m" onClick={onDaily}>Задания на день</Button>}
+              {notice ? <Button mode="plain" size="m" onClick={onSettings}>Настройки лимитов</Button>
+                : <Button mode="plain" size="m" onClick={() => onSets()}>Наборы слов</Button>}
+            </div>
+            {!notice && <LessonButton />}
+          </details>
         </div>
       }
-    />
+    >
+      {goal && done > 0 && <DayRing value={goal.progress} target={goal.target} />}
+    </Placeholder>
   );
 }

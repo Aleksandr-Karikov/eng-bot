@@ -6,6 +6,8 @@ import { answerAppTranslation, ApiError, getAppTranslation, startAppTranslation 
 import { LanguageFixes } from "./LanguageFixes";
 import { useBackButton } from "./telegram";
 import { IconBook, IconCheck, IconChevronDown, IconMic } from "./icons";
+import { RebuildPhrase } from "./RebuildPhrase";
+import scene from "./evening.svg";
 import { Retelling } from "./Retelling";
 import { AddWord } from "./AddWord";
 
@@ -225,7 +227,8 @@ export function TranslateScreen({ onExit, sessionRef }: {
       <Title Component="h1" level="2" weight="2">{personal ? "Личная тренировка" : lesson ? "Мини-урок" : "Перевод"}</Title>
       {!exercise && (
         <>
-          <div className="word-guess-target lesson-intro">
+          <div className="word-guess-target lesson-intro story-intro">
+            <img className="story-view" src={scene} alt="" />
             <strong>Личная тренировка</strong>
             <Text>Ответь собеседнику, разберись с похожими словами и вспомни фразу без подсказки.</Text>
             <Button mode="filled" size="l" stretched disabled={busy}
@@ -256,12 +259,13 @@ export function TranslateScreen({ onExit, sessionRef }: {
       {error && <Text className="danger" role="alert">{error}</Text>}
       {!exercise ? busy && <Text className="hint" role="status">Готовлю предложение…</Text> : (
         <>
-          <section className="word-guess-target" aria-label={line ? "Диалог" : "Предложение для перевода"}>
+          {line && !result && <img className="story-view compact" src={scene} alt="" />}
+          <section className={line ? "word-guess-target dialogue-scene" : "word-guess-target"} aria-label={line ? "Диалог" : "Предложение для перевода"}>
+            {line && <Text className="dialogue-line" lang="en">{line}</Text>}
             {!result && <span className="practice-caption">{line ? "Ответь по-английски своими словами" : intro ? "Теперь попробуй сам" :
               lang === "en" ? "Переведи на английский" : "Переведи на русский"}</span>}
             {!lesson && !result && <span className="practice-caption">{DIFFICULTY[exercise.difficulty]} · {exercise.difficulty}/4</span>}
             <Text weight="2" lang={lang === "en" ? "ru" : "en"} data-vocabulary-source={lang === "ru" && result ? "" : undefined}>{exercise.source}</Text>
-            {line && <Text className="dialogue-line" lang="en">{line}</Text>}
           </section>
           {result ? (
             <div className="word-guess-turn">
@@ -302,6 +306,7 @@ export function TranslateScreen({ onExit, sessionRef }: {
                 )}
                 {Boolean(result.rememberedMistakes) && <Text className="hint">Вернёмся к ошибке в новом примере.</Text>}
               </section>
+              {lang === "en" && !line && <RebuildPhrase key={exercise.id} phrase={result.reference} />}
               <div className="next-translation">
                 {saved && <Text className="hint" role="status">«{saved}» добавлено в личный словарь.</Text>}
                 <Button size="l" stretched loading={busy} disabled={busy}

@@ -53,8 +53,10 @@ export function registerExtension(bot: Bot<BotContext>, deps: Deps): void {
   bot.command("app", async (ctx) => {
     if (!deps.appUrl) return void (await ctx.reply("Приложение с карточками пока не включено (APP_URL)"));
     if (ctx.chat.type !== "private") return void (await ctx.reply(`Приложение открывается в личке: https://t.me/${deps.botUsername}`));
+    const url = new URL(deps.appUrl);
+    url.searchParams.set("tab", "learn");
     await ctx.reply("📚 Карточки со свайпами: вправо — помню, влево — забыл.", {
-      reply_markup: { inline_keyboard: [[{ text: "📚 Открыть карточки", web_app: { url: deps.appUrl } }]] },
+      reply_markup: { inline_keyboard: [[{ text: "📚 Открыть карточки", web_app: { url: url.toString() } }]] },
     });
   });
 

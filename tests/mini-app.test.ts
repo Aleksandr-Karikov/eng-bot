@@ -34,6 +34,7 @@ describe("📚 Mini App API", () => {
   it("knows the user only by Telegram's signed init data", async () => {
     const { app, auth } = await setup();
     expect((await app.request("/api/me")).status).toBe(401);
+    expect((await app.request("/api/today")).status).toBe(401);
     const forged = `tma ${sign({ user: { id: 100, first_name: "X" } }, "999:other", new Date())}`;
     expect((await app.request("/api/me", { headers: { authorization: forged } })).status).toBe(401);
     const me = await (await app.request("/api/me", { headers: auth })).json();
@@ -44,18 +45,34 @@ describe("📚 Mini App API", () => {
     const { h, app, auth } = await setup();
     const { cards: queue } = await (await app.request("/api/queue", { headers: auth })).json();
     expect(queue).toMatchObject([{ isNew: true, stage: "en_ru", word: { term: "bank", translation: "берег", usefulness: 3 } }]);
+    const today = async () => (await app.request("/api/today", { headers: auth })).json();
+    const cardGoal = (progress: number) => ({ daily: { tasks: expect.arrayContaining([expect.objectContaining({ id: "cards", progress })]) } });
+    expect(await today()).toMatchObject({ ...cardGoal(0), streak: 0, me: { due: { fresh: 1 } } });
     const answer = (body: object) => app.request("/api/answer", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) });
     expect(await (await answer({ cardId: queue[0].cardId, reps: 0, answer: "good", stage: "en_ru" })).json()).toEqual({ ok: true, result: "ok", damage: 2, energy: 2 });
     expect(await (await answer({ cardId: queue[0].cardId, reps: 0, answer: "good", stage: "en_ru" })).json()).toEqual({ ok: true, result: "stale", damage: 0 });
+    expect(await today()).toMatchObject({ ...cardGoal(1), streak: 1 });
+    const summary = await (await app.request("/api/queue?summary=1", { headers: auth })).json();
+    expect(summary.goal.progress).toBe(1);
     expect((await h.db.select().from(reviewLogs)).map((l) => l.stage)).toEqual(["app_en_ru"]);
     expect((await answer({ cardId: queue[0].cardId, reps: 1, answer: "hack" })).status).toBe(400);
     // ↩️ Отменить последний свайп — и ответить заново.
     const undo = () => app.request("/api/undo", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ cardId: queue[0].cardId }) });
     expect((await undo()).status).toBe(200);
+    expect(await today()).toMatchObject({ ...cardGoal(0), streak: 0 });
     expect(await h.db.select().from(reviewLogs)).toEqual([]);
     expect((await undo()).status).toBe(409);
     expect(await (await answer({ cardId: queue[0].cardId, reps: 0, answer: "again", stage: "en_ru" })).json()).toEqual({ ok: true, result: "ok", damage: 1, energy: 1 });
     void cards;
+  });
+
+  it("открывает карточки из /app напрямую и сохраняет параметры запуска", async () => {
+    const { h } = await setup();
+    h.deps.appUrl = "https://example.test/app/?source=bot";
+    await h.bot.handleUpdate(h.message(100, "/app"));
+    expect(h.calls.find(c => c.method === "sendMessage")?.payload).toMatchObject({
+      reply_markup: { inline_keyboard: [[expect.objectContaining({ web_app: { url: "https://example.test/app/?source=bot&tab=learn" } })]] },
+    });
   });
 
   it("opens at /app without a trailing slash too", async () => {

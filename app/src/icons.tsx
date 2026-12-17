@@ -223,3 +223,19 @@ export const IconMic = (p: IconProps) => (
 export const IconBolt = (p: IconProps) => (
   <Svg {...p}><path d="M14 2 4 14h7l-1 8 10-12h-7z" fill="currentColor" /></Svg>
 );
+
+export const IconHome = (p: IconProps) => (
+  <Svg {...p}><path d="M3 10 12 3l9 7v11h-7v-7h-4v7H3z" /></Svg>
+);
+export const IconCards = (p: IconProps) => (
+  <Svg {...p}><path d="M7 6V3h14v14h-3M3 7h14v14H3zM7 12h6m-6 4h3" /></Svg>
+);
+export const IconArrow = (p: IconProps) => (
+  <Svg {...p}><path d="M4 12h16m-7-7 7 7-7 7" /></Svg>
+);
+export const IconFlame = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 22c-8 0-10-9-5-14 0 3 2 4 2 4 1-3 5-6 2-10 5 1 10 8 9 13-1 5-4 7-8 7Z" />
+    <path d="M13 14c1 2 3 3 2 6a4 4 0 0 1-6-2z" />
+  </Svg>
+);

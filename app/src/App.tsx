@@ -1,8 +1,9 @@
-import { getMe, reportTimezone } from "./api";
+import { getMe, reportTimezone, type Me } from "./api";
 import { setStudyLanguage } from "./language";
 
 import { settingsButton } from "@telegram-apps/sdk-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { StudyTabs, Today, tabs, type Tab } from "./Today";
 import { BossScreen } from "./Boss";
 import { Grammar } from "./Grammar";
 import { Learn } from "./Learn";
@@ -14,24 +15,28 @@ import { WordGuessScreen } from "./WordGuess";
 import { TranslateScreen, type TranslationSession } from "./Translate";
 import { DailyTasksScreen } from "./DailyTasks";
 import { Assessment } from "./Assessment";
-import { IconAssessment, IconBook, IconBox, IconChart, IconChat, IconClose, IconEye, IconGrammar, IconMenu, IconSettings, IconShield, IconTasks, IconTranslate } from "./icons";
+import { IconAssessment, IconBook, IconBox, IconChat, IconClose, IconGrammar, IconMenu, IconSettings, IconShield, IconTasks } from "./icons";
 import { haptic, PageVisible } from "./telegram";
 
-type Page = "learn" | "words" | "learning" | "settings" | "progress" | "sets" | "boss" | "grammar" | "word-guess" | "translate" | "daily-tasks" | "assessment";
+type Page = Tab | "words" | "learning" | "settings" | "sets" | "boss" | "grammar" | "word-guess" | "daily-tasks" | "assessment";
 
 /** Страницу можно открыть сразу: …/app/?tab=words. */
 function startPage(): Page {
   const asked = new URLSearchParams(window.location.search).get("tab");
-  const pages: Page[] = ["words", "learning", "settings", "progress", "sets", "boss", "grammar", "word-guess", "translate", "daily-tasks", "assessment"];
-  return pages.find((p) => p === asked) ?? "learn";
+  if (asked === "reviews") return "learn";
+  const pages: Page[] = ["learn", "words", "learning", "settings", "progress", "sets", "boss", "grammar", "word-guess", "translate", "daily-tasks", "assessment"];
+  return pages.find((p) => p === asked) ?? "today";
 }
 
 /**
- * Главное — карточки на весь экран. Слова и настройки — отдельные страницы: они в меню ☰ в углу,
+ * Основные занятия доступны в нижней навигации. Дополнительные разделы открываются из меню,
  * настройки ещё и из штатного меню Telegram (⋮ → «Настройки»); назад — нативной кнопкой «Назад».
  */
 export function App() {
   const [page, setPage] = useState<Page>(startPage);
+  const tab = page === "today" || page === "learn" || page === "translate" || page === "progress" ? page : undefined;
+  const [returnTab, setReturnTab] = useState<Tab>("today");
+  const [pending] = useState(() => new Set<Promise<unknown>>());
   const [limitsBack, setLimitsBack] = useState<"learn" | "learning">();
   const [visitedCards, setVisitedCards] = useState(false);
   const translationRef = useRef<TranslationSession>({});
@@ -41,10 +46,11 @@ export function App() {
   const [startSetId, setStartSetId] = useState<number>();
   const open = useCallback((next: Page, returnFromLimits?: "learn" | "learning") => {
     haptic.select();
+    if (tab) setReturnTab(tab);
     if (page === "learn") setVisitedCards(true);
     setLimitsBack(returnFromLimits);
     setPage(next);
-  }, [page]);
+  }, [page, tab]);
   /** `setId` — открыть конкретный набор, а не список: так кнопка новичка ведёт прямо в A1. */
   const openSets = useCallback((setId?: number) => {
     setStartSetId(setId);
@@ -57,28 +63,28 @@ export function App() {
     open(next);
   }, [open, page]);
   const back = useCallback(() => {
-    setPage(backToTasks ? "daily-tasks" : "learn");
+    setPage(backToTasks ? "daily-tasks" : tab ? "today" : returnTab);
     setBackToTasks(false);
-  }, [backToTasks]);
-  // Изучаемый язык нужен и страницам, открытым сразу по ссылке (?tab=), не только карточкам.
-  const [, setLanguageLoaded] = useState(false);
-  /** Режим босса включён. Пока не знаем — считаем выключенным: лишняя кнопка хуже, чем её отсутствие на секунду. */
+  }, [backToTasks, tab, returnTab]);
   const [bossOn, setBossOn] = useState(false);
+  const onMe = useCallback((me: Me) => {
+    setStudyLanguage(me.language);
+    setBossOn(Boolean(me.boss));
+  }, []);
+  const study = () => {
+    setDailyVisit(value => value + 1);
+    openFromMenu("learn");
+  };
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
   }, [page]);
   useEffect(() => {
-    // Пояс телефона — до запроса данных: от него зависят границы недели босса, и лучше, чтобы сервер
-    // узнал его раньше, чем посчитает HP. Ошибку глотаем — это фон, а не действие человека.
-    reportTimezone();
-    getMe()
-      .then((me) => {
-        setStudyLanguage(me.language);
-        setBossOn(Boolean(me.boss));
-        setLanguageLoaded(true);
-      })
-      .catch(() => {});
-  }, [page]);
+    if (page === "today") return;
+    let active = true;
+    void reportTimezone();
+    void getMe().then(me => { if (active) onMe(me); }).catch(() => {});
+    return () => { active = false; };
+  }, [page, onMe]);
 
   useEffect(() => {
     let off: (() => void) | undefined;
@@ -93,13 +99,11 @@ export function App() {
   }, [openFromMenu]);
 
   const menu = <CornerMenu key={page} current={page} onPick={openFromMenu} items={[
-    { page: "learn", icon: <IconEye size={16} />, label: "Карточки" },
+    ...(!tab ? tabs.map(([id, label, Icon]) => ({ page: id, label, icon: <Icon size={16} /> })) : []),
     { page: "words", icon: <IconBook size={16} />, label: "Слова" },
     { page: "sets", icon: <IconBox size={16} />, label: "Наборы" },
-    { page: "translate", icon: <IconTranslate size={16} />, label: "Перевод" },
     { page: "grammar", icon: <IconGrammar size={16} />, label: "Грамматика" },
     { page: "word-guess", icon: <IconChat size={16} />, label: "Объясни слово" },
-    { page: "progress", icon: <IconChart size={16} />, label: "Прогресс" },
     { page: "assessment", icon: <IconAssessment size={16} />, label: "Диагностика английского" },
     { page: "daily-tasks", icon: <IconTasks size={16} />, label: "Задания на день" },
     ...(bossOn ? [{ page: "boss" as const, icon: <IconShield size={16} />, label: "Босс недели" }] : []),
@@ -107,24 +111,12 @@ export function App() {
   ]} />;
 
   return (
-    <div className="app-shell">
+    <div className={tab ? "app-shell rhythm" : "app-shell"} data-tab={tab}>
       {page !== "learn" && <div className="floating-menu">{menu}</div>}
-      {(page === "learn" || visitedCards) && <PageVisible.Provider value={page === "learn"}>
-        <div className="learn-page" hidden={page !== "learn"}>
-          <Learn dailyVisit={dailyVisit}
-            visible={page === "learn"}
-            onSets={openSets}
-            onSettings={() => open("settings", "learn")}
-            onBoss={() => open("boss")}
-            onLearning={() => open("learning")}
-            onDaily={() => open("daily-tasks")}
-            corner={page === "learn" ? menu : null}
-          />
-        </div>
-      </PageVisible.Provider>}
+      {page === "today" && <Today pending={pending} onMe={onMe} onStudy={study} onSets={openSets} onOpen={openFromMenu} />}
       {(page === "words" || page === "learning") && <Words initialFilter={page === "learning" ? "learning" : "all"}
         onExit={back} onSets={() => openSets()} onSettings={() => open("settings", "learning")} />}
-      {page === "settings" && <SettingsScreen limitsFirst={limitsBack !== undefined} onExit={() => setPage(limitsBack ?? "learn")} />}
+      {page === "settings" && <SettingsScreen limitsFirst={limitsBack !== undefined} onExit={() => setPage(limitsBack ?? returnTab)} />}
       {page === "progress" && <ProgressScreen onExit={back} />}
       {page === "sets" && <Sets onExit={back} startSetId={startSetId} />}
       {page === "boss" && <BossScreen onExit={back} />}
@@ -137,6 +129,20 @@ export function App() {
         setBackToTasks(task !== "cards");
         open(task === "cards" ? "learn" : task === "explain" ? "word-guess" : task);
       }} />}
+      {(page === "learn" || visitedCards) && <PageVisible.Provider value={page === "learn"}>
+        <div className="learn-page" hidden={page !== "learn"}>
+          <Learn pending={pending} onToday={() => openFromMenu("today")} dailyVisit={dailyVisit}
+            visible={page === "learn"}
+            onSets={openSets}
+            onSettings={() => open("settings", "learn")}
+            onBoss={() => open("boss")}
+            onLearning={() => open("learning")}
+            onDaily={() => open("daily-tasks")}
+            corner={page === "learn" ? menu : null}
+          />
+        </div>
+      </PageVisible.Provider>}
+      {tab && <StudyTabs page={tab} onPick={openFromMenu} />}
     </div>
   );
 }

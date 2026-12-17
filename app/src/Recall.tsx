@@ -1,7 +1,7 @@
 import type { RecallChallenge, RecallSummary } from "../../src/services/recall-records";
 
 const forms = new Intl.PluralRules("ru");
-function days(n: number) {
+export function days(n: number) {
   const form = forms.select(n);
   return `${n} ${form === "one" ? "день" : form === "few" ? "дня" : "дней"}`;
 }
